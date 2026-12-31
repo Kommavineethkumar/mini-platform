@@ -65,16 +65,33 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split(/\r?\n/).filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {
     try {
-      const tree = JSON.parse(text);
+      // Programs on Windows put a mark nobody sees before the first letter, which JSON.parse takes for a mistake.
+      const tree = JSON.parse(text.replace(/^\uFEFF/, ""));
       // A long id would be shown with other digits (12345678901234567891 as …68000): such a file is shown as it is written.
       if (!numbersLoseDigits(text)) return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text };
       return { kind: "code", size, content: text, language: "JSON" };
     }
     catch { return { kind: "code", size, content: text, language: "JSON" }; }
   }
-  if (["html", "htm"].includes(extension)) return { kind: "html", size, source: text, content: text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim() };
+  if (["html", "htm"].includes(extension)) return { kind: "html", size, source: text, content: pageWords(text) };
   return { kind: codeExt.has(extension) ? "code" : "text", size, content: text, ...(codeExt.has(extension) ? { language: extension.toUpperCase() } : {}) };
 }
+
+const SIGNS: Record<string, string> = { nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", amp: "&", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…", bull: "•", middot: "·", copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", deg: "°", times: "×", szlig: "ß" };
+const ACCENTS: Record<string, string> = { grave: "\u0300", acute: "\u0301", circ: "\u0302", tilde: "\u0303", uml: "\u0308", ring: "\u030a", caron: "\u030c", cedil: "\u0327" };
+/** The letter that `&name;` or `&#8217;` stands for, or the same text when it is none we know. */
+function letterOf(all: string, name: string): string {
+  if (name.startsWith("#")) {
+    const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
+    return code >= 160 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) || code >= 32 && code < 127 ? String.fromCodePoint(code) : all;
+  }
+  const accented = /^([a-z])(grave|acute|circ|tilde|uml|ring|caron|cedil)$/i.exec(name);
+  return SIGNS[name.toLowerCase()] ?? (accented ? `${accented[1]}${ACCENTS[accented[2].toLowerCase()]}`.normalize("NFC") : all);
+}
+/** The words a web page shows. What stands in a comment is not shown, such as the settings Word saves in one; a comment that never ends goes on to the end. */
+const pageWords = (html: string): string => html
+  .replace(/<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+  .replace(/&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, letterOf).replace(/\s+/g, " ").trim();
 
 /** Whether a whole number in this JSON has more digits than a JavaScript number keeps. Digits inside words don't count. */
 function numbersLoseDigits(json: string): boolean {

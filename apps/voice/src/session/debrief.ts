@@ -12,7 +12,7 @@ import {
   addLine, buildDraft, buildPreview, debriefMarkdown, draftAgain, editLine, moveLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTaskFor, setTitle,
   type Draft, type LineGroup, type Member, type Preview, type PreviewItem, type Project,
 } from "../core/debrief";
-import type { KeepApps } from "../core/debriefKeep";
+import { dueIn, type KeepApps } from "../core/debriefKeep";
 import type { HandoffContent } from "../core/teamHandoff";
 import type { Clip, Recording } from "../platform/recorder";
 import type { HandoffTeam } from "./handoffTeam";
@@ -325,11 +325,13 @@ export class DebriefSession {
     return why ? null : out;
   }
 
+  private previewOf(d: Draft): Preview | null { return buildPreview(d, (t) => dueIn(d, t, this.p.now())); }
+
   /** Show exactly what would reach the project. Nothing is sent. */
   showPreview(): boolean {
     const d = this.s.draft;
     if (!d || this.s.phase !== "draft" || this.s.projectPending) return false;
-    const preview = buildPreview(d);
+    const preview = this.previewOf(d);
     if (!preview) { this.set({ error: { kind: "blocked", message: "Name the project this goes to first." } }); return false; }
     this.set({ phase: "previewing", preview, error: preview.blocked.length ? { kind: "blocked", message: preview.blocked[0] } : null });
     return !preview.blocked.length;
@@ -342,7 +344,7 @@ export class DebriefSession {
   async publish(): Promise<boolean> {
     const { draft, preview, phase } = this.s;
     if (!draft || !preview || (phase !== "previewing" && phase !== "publish_failed")) return false;
-    const fresh = buildPreview(draft);
+    const fresh = this.previewOf(draft);
     if (!fresh || fresh.digest !== preview.digest) { this.set({ phase: "draft", preview: null, error: { kind: "stale", message: "The draft changed after the preview. Look at the preview again." } }); return false; }
     if (preview.blocked.length) { this.set({ error: { kind: "blocked", message: preview.blocked[0] } }); return false; }
     const mine = this.token;

@@ -262,3 +262,19 @@ describe("what this device remembers of a team's events", () => {
     expect(withOrigin(Array.from({ length: ORIGINS_MAX }, (_, i) => [`e${i}`, from] as [string, typeof from]), "new", from)).toHaveLength(ORIGINS_MAX);
   });
 });
+
+describe("a day that has only just gone by, over New Year", () => {
+  // Thursday 31 December 2026.
+  const now = new Date(2026, 11, 31, 14, 23).getTime();
+  const when = (text: string) => { const f = findWhen(text, now, 1); return f && [new Date(f.typed.day ?? 0).toDateString(), f.typed.start]; };
+  it("does not come a year ahead of the next one that the words name", () => {
+    expect(when("The kickoff was Dec 29 at 10am. Review on Jan 5 at 11am")).toEqual(["Tue Jan 05 2027", 660]);
+    expect(when("Kickoff Dec 29\nReview Jan 5")).toEqual(["Tue Jan 05 2027", null]);
+    expect(when("Date: 28 Dec\nTime: 10:00\nNext time: 11 Jan, 9:00")).toEqual(["Mon Jan 11 2027", 540]);
+  });
+  it("is read as before when it is the only one, or has its year", () => {
+    expect(when("Birthday 30 Dec")).toEqual(["Thu Dec 30 2027", null]);
+    expect(when("Date: 28 Dec\nTime: 10:00")).toEqual(["Tue Dec 28 2027", 600]);
+    expect(when("Summit 7 Dec 2027 at 10am. Review Jan 5 at 11am")).toEqual(["Tue Dec 07 2027", 600]);
+  });
+});

@@ -5,7 +5,7 @@
 // How a secret looks is not enough: "sunshine" is a password too. So the run is read twice. First for where a secret is given
 // away (`secretsIn`): a field or a page's box called a password, a sentence that says what it is, a question that asks for it.
 // Then every place that value stands is emptied, whatever it looks like there.
-import { redactSecrets } from "./memory/safety";
+import { PRIVATE_KEY, redactSecrets } from "./memory/safety";
 import { luhn } from "./stain-number";
 
 export const HIDDEN = "[REDACTED]";
@@ -20,6 +20,8 @@ const isSecretField = (key: string): boolean => SECRET_FIELD.test(key) && !NOT_S
 const NOUN = "pass\\s?words?|pass\\s?codes?|pass\\s?phrases?|passwd|pwd|pin(?:[ -]?(?:code|number))?|(?:door|gate|alarm|access|entry|lock|unlock|safe|security|recovery|backup|wi-?fi)[ -]?(?:code|key)|secret (?:word|answer)"
   + "|passwort|kennwort|zugangscode|contraseñas?|clave|mots? de passe|code (?:secret|d['’]accès)|senhas?|palavra-passe|parola d['’]ordine|wachtwoord|hasło|пароль|пин-?код|şifre|parola|密码|密碼|暗証番号|パスワード|비밀번호|पासवर्ड|கடவுச்சொல்|كلمة (?:المرور|السر)|סיסמה|סיסמא|mật khẩu|kata sandi";
 const EDGE_L = "(?<![\\p{L}\\p{N}])", EDGE_R = "(?![\\p{L}\\p{N}])";
+/** Every private key in a text, whole or cut before its end. */
+const PRIVATE_KEYS = new RegExp(PRIVATE_KEY.source, "g");
 /** A name for a box, a field or a question: it asks for a secret. */
 const ASKS = new RegExp(`${EDGE_L}(?:${NOUN}|one[- ]time code|verification code|cvv|cvc)${EDGE_R}`, "iu");
 /** Up to a few words between the noun and what it is: "the password for the shop is …". */
@@ -138,7 +140,7 @@ export function hider(o: Hide = {}): Hider {
   const plain = (raw: string): string => {
     let t = known ? raw.replace(known, HIDDEN) : raw;
     t = t.replace(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${HIDDEN}@`)
-      .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, HIDDEN)
+      .replace(PRIVATE_KEYS, HIDDEN)
       .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${HIDDEN}`)
       .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]+)\b/g, HIDDEN)
       .replace(/((?:password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token)["']?\s*[=:]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s&,;]+)/gi, `$1${HIDDEN}`);
@@ -174,7 +176,9 @@ export const redactRun = (value: unknown, words: readonly string[] = secretsIn(v
 /** A text with its secrets hidden in place: as many lines as before, so that a line keeps its number. */
 export function linesHidden(text: string): string {
   const h = hider({ words: secretsIn(text) });
-  return text.split("\n").map((l) => h.plain(l)).join("\n");
+  // A private key is more lines than one: it is taken out first, and its lines stay as empty ones.
+  const whole = text.replace(PRIVATE_KEYS, (m) => HIDDEN + "\n".repeat(m.split("\n").length - 1));
+  return whole.split("\n").map((l) => h.plain(l)).join("\n");
 }
 
 /** How many secrets were taken out of a redacted value. */

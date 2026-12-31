@@ -11,6 +11,7 @@
 // Like the plan and the lead, the floor is one entry of the room, written whole.
 import { cut } from "./cut";
 import type { Entry, Item, Person } from "./model";
+import { inRoomTime } from "./roomTime";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const FLOOR_SETTING = "labsGiveFloor";
@@ -43,7 +44,7 @@ export function floorProblem(x: Record<string, unknown>): string | null {
 
 /** The session's floor, read from its room: null when there is none. */
 export function floorOf(entries: Iterable<Entry<Item>>): Floor | null {
-  for (const e of entries) if (e.id === FLOOR_ID && e.value.t === "floor") return e.value;
+  for (const e of entries) if (e.id === FLOOR_ID && e.value.t === "floor") return inRoomTime(e.value, e.at);
   return null;
 }
 

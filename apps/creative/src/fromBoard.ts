@@ -13,6 +13,7 @@
 //
 // Pure: the hook and the sheet are BoardBack.tsx.
 import { feedbackNoteId, type CollabOp, type CollabRoom, type WorkBoardNote } from "@mini/sdk";
+import { cut } from "./cut";
 import { untouched, type BroughtCard } from "./lastTime";
 import { layoutOf, shownLane } from "./laneItems";
 import { LANES, LIMITS, type Card, type Entry, type Item, type Kind, type Lane, type Person } from "./model";
@@ -93,7 +94,7 @@ export function boardBackPlan(notes: readonly WorkBoardNote[], cards: readonly B
     if (memory.seen.has(seenKey(n.text)) || memory.aside.has(n.id) || addedWords.has(k)) continue;
     addedWords.add(k);
     const into = lane ?? first;
-    added.push({ note: n.id, text: n.text.slice(0, LIMITS.text), lane: into.id, laneTitle: into.title });
+    added.push({ note: n.id, text: cut(n.text, LIMITS.text), lane: into.id, laneTitle: into.title });
   }
   const order = new Map(lanes.map((l, i) => [l.id, i]));
   const byLane = <T>(at: (x: T) => string) => (a: T, b: T) => (order.get(at(a)) ?? 0) - (order.get(at(b)) ?? 0);

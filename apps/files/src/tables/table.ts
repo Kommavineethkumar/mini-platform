@@ -1,4 +1,5 @@
-// Sorting, filtering and adding up a table file (Labs: Sort and add up a table). Pure: no imports, and nothing here writes.
+// Sorting, filtering and adding up a table file (Labs: Sort and add up a table). Pure: nothing here writes.
+import { plainCell } from "@mini/tables/csv";
 
 /** What is read of one file. More would make sorting slow; when a file holds more, the view says that totals cover only these. */
 export const MAX_ROWS = 50_000;
@@ -202,10 +203,10 @@ export const rowsLine = (shown: number, all: number): string => {
 
 const html = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const tsv = (s: string): string => /[\t\n\r"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-/** The rows shown, to paste: as a table where tables are taken, else as text with tabs, which a spreadsheet splits into cells. */
+/** The rows shown, to paste: as a table where tables are taken, else as text with tabs, which a spreadsheet splits into cells. Words that it would run as a formula stay words. */
 export function copyForms(table: Table, rows: number[]): { text: string; html: string } {
-  const cells = (r: number) => table.columns.map((_, i) => table.rows[r][i] ?? "");
-  const head = table.columns.map((c) => c.name);
+  const cells = (r: number) => table.columns.map((_, i) => plainCell(table.rows[r][i] ?? ""));
+  const head = table.columns.map((c) => plainCell(c.name));
   return {
     text: [head, ...rows.map(cells)].map((r) => r.map(tsv).join("\t")).join("\n"),
     html: `<table><thead><tr>${head.map((c) => `<th>${html(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cells(r).map((c) => `<td>${html(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`,

@@ -168,8 +168,10 @@ function drawWeeks() {
   const of = (b, from) => sum(week(from).map((d) => took(dayOfBranch(b, d))));
   $("weeks-head").replaceChildren(make("th", "", "Week from"), ...all.map((b) => cell("th", "", b.name)), cell("th", "", "All"), cell("th", "", "To the week before"));
   $("weeks").replaceChildren(...mondays.map((from, i) => {
-    const total = sum(all.map((b) => of(b, from))), was = sum(all.map((b) => of(b, addDays(from, -7)))), words = i ? against(total, total && was) : "Not over yet";
-    return make("tr", "", make("td", "", button(dateWords(from), "press", () => { shown = from; show("week"); }, `week ${from}`)), ...all.map((b) => cell("td", "", of(b, from) ? said(of(b, from)) : "")), cell("td", "sum", total ? said(total) : ""), cell("td", i && total > was && was ? "good" : "sub", words));
+    // As under Week, only the days that are in both weeks: one nobody entered, or New Year, does not make a week bad.
+    const total = sum(all.map((b) => of(b, from))), both = all.flatMap((b) => week(from).map((d) => [d, addDays(d, -7)].map((x) => dayOfBranch(b, x)))).filter(([d, then]) => d && then);
+    const [is, was] = [0, 1].map((n) => sum(both.map((d) => took(d[n])))), words = i ? against(is, was) : "Not over yet";
+    return make("tr", "", make("td", "", button(dateWords(from), "press", () => { shown = from; show("week"); }, `week ${from}`)), ...all.map((b) => cell("td", "", of(b, from) ? said(of(b, from)) : "")), cell("td", "sum", total ? said(total) : ""), cell("td", i && is > was && was ? "good" : "sub", words));
   }));
 }
 

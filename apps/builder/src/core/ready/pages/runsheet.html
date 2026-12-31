@@ -247,7 +247,7 @@ function drawBefore(e) {
   $("memory-name").textContent = `From ${last?.name}`;
   $("memories").replaceChildren(...taught.map((p) => make("li", "item todo", make("div", "grow", make("span", "", p.what), make("p", "sub", line(p.kind, p.who))), named(adder("Put it on the list", "", "todos", () => add("todos", { event: e.id, what: p.what, due: soon(e, 7) }), `teach ${p.id}`), `Put it on the list: ${p.what}`))));
 
-  const some = bookingsOf(e), booked = bookedOf(e), cost = costOf(booked), left$ = e.budget != null ? e.budget - cost : null, paid = costOf(booked.filter((x) => x.paid));
+  const some = bookingsOf(e), booked = bookedOf(e), cost = costOf(booked), left$ = e.budget != null ? Math.round((e.budget - cost) * 100) / 100 : null, paid = costOf(booked.filter((x) => x.paid));
   $("currency").hidden = !some.length && e.budget == null;
   $("currency").value = currency();
   $("currency").disabled = rows("events").some((x) => !may("edit", "events", x.id));

@@ -22,6 +22,10 @@ describe("safe previews", () => {
     expect(parseDelimited(long, ",")).toEqual([[long]]);
     expect(Date.now() - began).toBeLessThan(2000);
   });
+  it("shows a JSON file saved with a byte order mark as a tree, and keeps the mark for the editor", () => {
+    expect(previewOf("a.json", "\uFEFF{\"a\":1}")).toMatchObject({ kind: "json", tree: { a: 1 }, content: "{\n  \"a\": 1\n}", source: "\uFEFF{\"a\":1}" });
+  });
+
   it("finds what separates the cells of a CSV file: Excel writes semicolons where a comma is for decimals", () => {
     expect(previewOf("a.csv", "Item;Cost\nRent;900,50\n").rows).toEqual([["Item", "Cost"], ["Rent", "900,50"]]);
     expect(previewOf("a.csv", "Item\tCost\nRent\t900\n").rows).toEqual([["Item", "Cost"], ["Rent", "900"]]);
@@ -110,6 +114,13 @@ describe("shown text and sizes", () => {
   it("decodes an HTML entity once, so text that writes out an entity stays as written", () => {
     expect(previewOf("page.html", "<p>Write &amp;lt;b&amp;gt; for bold, and &amp;amp; for an ampersand</p>").content).toBe("Write &lt;b&gt; for bold, and &amp; for an ampersand");
     expect(previewOf("page.html", "<p>a &lt; b &amp;&amp; c &gt; d</p>").content).toBe("a < b && c > d");
+  });
+
+  it("shows a web page saved by Word without the settings in its comments, and with its letters", () => {
+    const word = "<html><head><!--[if gte mso 9]><xml><w:Zoom>0</w:Zoom><w:View>Normal</w:View></xml><![endif]--><style>\n<!-- p { margin: 0 } -->\n</style></head><body><!-- a > b --><p>Ana&#8217;s caf&eacute; &ndash; &Uuml;bung&#x2026; &#39;ok&#39;</p></body></html>";
+    expect(previewOf("letter.htm", word).content).toBe("Ana’s café – Übung… 'ok'");
+    expect(previewOf("page.html", "<script>var a = '<!--';</script><p>Seen</p><!-- <script> --><p>Too</p><!-- never ended <p>No</p>").content).toBe("Seen Too");
+    expect(previewOf("page.html", "&bogus; &#0; &#xD800; &amp;eacute; AT&T;").content).toBe("&bogus; &#0; &#xD800; &eacute; AT&T;");
   });
 
   it("never shows a size as 1024.0 KB: what rounds up to it reads in MB", () => {

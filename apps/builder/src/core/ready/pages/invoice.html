@@ -142,8 +142,8 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 
 <script>
 const $ = (id) => document.getElementById(id);
-const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
-const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "UAH", "TRY", "INR", "PKR", "BDT", "LKR", "JPY", "CNY", "KRW", "TWD", "SGD", "HKD", "MYR", "THB", "VND", "PHP", "IDR", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "ILS", "EGP", "MAD", "TND", "BRL", "MXN", "ARS", "CLP", "COP", "PEN", "NGN", "GHS", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", HU: "HUF", RO: "RON", TR: "TRY", IS: "ISK", UA: "UAH", PK: "PKR", BD: "BDT", LK: "LKR", TW: "TWD", HK: "HKD", MY: "MYR", TH: "THB", VN: "VND", PH: "PHP", ID: "IDR", AE: "AED", SA: "SAR", QA: "QAR", KW: "KWD", BH: "BHD", OM: "OMR", JO: "JOD", IL: "ILS", EG: "EGP", MA: "MAD", TN: "TND", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", NG: "NGN", GH: "GHS", KE: "KES" };
 const here = REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -163,12 +163,13 @@ if (!Array.isArray(invoices)) invoices = [
   { id: "example", demo: true, no: "2026-014", date: inDays(-3), due: inDays(11), to: "Harbor Coffee", about: "18 Quay Street", lines: [lineOf("Menu design, three pages", 1, 480), lineOf("Photos of the new cakes", 6, 35), lineOf("Printed menus", 40, 2.4)], off: 0, tax: 10, note: "Thank you. It was a pleasure to work with you.", cur: here, paid: "" },
 ];
 const now = () => invoices.find((v) => v.id === currentId) || invoices[0];
-/** The next number: the last one with its last figures one up, "2026-014" to "2026-015". */
+/** The next number: the last one with its last figures one up, "2026-014" to "2026-015". With its year in it, "2027-001" is the first one of a new year. The number of one that nothing was written in is still free. */
 function nextNo() {
-  const last = [...invoices].reverse().find((v) => !v.demo && /\d/.test(v.no));
-  if (!last) return `${new Date().getFullYear()}-001`;
-  let no = last.no;
-  do no = no.replace(/(\d+)(?=\D*$)/, (n) => String(Number(n) + 1).padStart(n.length, "0")); while (invoices.some((v) => v.no === no));
+  const year = today().slice(0, 4), idle = invoices.find((v) => !touchedYet(v) && v.no && v.date.startsWith(year)), last = [...invoices].reverse().find((v) => !v.demo && touchedYet(v) && /\d/.test(v.no));
+  if (idle) return idle.no;
+  if (!last) return `${year}-001`;
+  let no = last.no.replace(/(^|\D)(20\d\d)(\D+)(\d+)(?=\D*$)/, (all, front, y, gap, n) => (y < year && (last.date || "").startsWith(y) ? `${front}${year}${gap}${"0".repeat(n.length)}` : all));
+  do no = no.replace(/(\d+)(?=\D*$)/, (n) => String(Number(n) + 1).padStart(n.length, "0")); while (invoices.some((v) => touchedYet(v) && v.no === no));
   return no;
 }
 function blank() {
@@ -181,6 +182,8 @@ const touchedYet = (v) => v.demo || v.to.trim() || v.lines.some((l) => l.what.tr
 // ---- The sum: every figure comes from here ----------------------------------------------------
 const digitsOf = (cur) => new Intl.NumberFormat("en", { style: "currency", currency: cur }).resolvedOptions().maximumFractionDigits;
 const money = (n, cur) => new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(n || 0);
+/** What one costs, with the parts of a cent it may have: 1000 flyers at $0.025. */
+const priceOf = (n, cur) => new Intl.NumberFormat(undefined, { style: "currency", currency: cur, maximumFractionDigits: 4 }).format(n || 0);
 function sumOf(v) {
   const unit = 10 ** digitsOf(v.cur), round = (n) => Math.round(Number((n * unit).toPrecision(15))) / unit; // 2.175 is 217.49999999999997 cents to a computer
   const each = v.lines.map((l) => round((l.qty || 0) * (l.price || 0)));
@@ -217,7 +220,8 @@ function read(text) {
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : null;
 }
-const written = (n) => (n ? String(Math.round(n * 10000) / 10000) : "");
+/** A number with the sign of the place before its decimals: "1.125" is a thousand and more where that is a comma. */
+const written = (n) => { const t = n ? String(Math.round(n * 10000) / 10000) : ""; return (1.5).toLocaleString().includes(",") ? t.replace(".", ",") : t; };
 
 function el(tag, attrs, ...kids) {
   const node = document.createElement(tag);
@@ -235,6 +239,9 @@ function keep() {
   save("invoices", invoices);
   save("current", currentId);
   save("me", me);
+  tellMini();
+}
+function tellMini() {
   // Only invoices the person wrote are on the widget.
   const open = invoices.filter((v) => !v.demo && !paidOn(v) && sumOf(v).all > 0).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
   save("widget", open.length ? { value: together(open, leftOf), label: "Still to be paid", caption: count(open.length, "invoice", "invoices"), items: open.slice(0, 6).map((v) => ({ title: v.to || v.no, subtitle: stateOf(v).words, badge: money(leftOf(v), v.cur) })) } : null);
@@ -258,7 +265,7 @@ function drawSheet() {
     el("div", { class: "top" }, el("div", null, el("h2", null, me.name || "Your name"), el("p", { class: "quiet-ink" }, me.about)), el("div", null, el("p", { class: "word" }, "Invoice"), el("dl", { class: "facts" }, pair("Number", v.no), pair("Date", said(v.date)), pair("Pay by", said(v.due))))),
     el("div", null, el("p", { class: "quiet-ink" }, "For"), el("p", null, el("strong", null, v.to || "Your customer")), el("p", null, v.about)),
     el("table", { class: "goods" }, el("thead", null, el("tr", null, el("th", { scope: "col" }, "What"), el("th", { scope: "col" }, "How many"), el("th", { scope: "col", class: "each" }, "Each"), el("th", { scope: "col" }, "Together"))),
-      el("tbody", null, lines.length ? lines.map(([l, sum]) => el("tr", null, el("td", null, l.what || "Something"), el("td", null, written(l.qty) || "0"), el("td", { class: "each" }, money(l.price, v.cur)), el("td", null, money(sum, v.cur)))) : el("tr", null, el("td", { colspan: 4 }, "Add what it is for, and it shows here.")))),
+      el("tbody", null, lines.length ? lines.map(([l, sum]) => el("tr", null, el("td", null, l.what || "Something"), el("td", null, written(l.qty) || "0"), el("td", { class: "each" }, priceOf(l.price, v.cur)), el("td", null, money(sum, v.cur)))) : el("tr", null, el("td", { colspan: 4 }, "Add what it is for, and it shows here.")))),
     el("dl", { class: "sums" }, s.off || s.tax ? pair("Sum", money(s.goods, v.cur)) : [], s.off ? pair(`Discount, ${written(v.off)}%`, `−${money(s.off, v.cur)}`) : [], s.tax ? pair(`Tax, ${written(v.tax)}%`, money(s.tax, v.cur)) : [], pair(some.length ? "In all" : "To pay", money(s.all, v.cur), some.length ? "" : "all"),
       some.flatMap((g) => pair(`Paid on ${said(g.date)}`, `−${money(g.amount, v.cur)}`)), some.length ? pair("Still to pay", money(leftOf(v), v.cur), "all") : []),
     me.pay ? el("div", null, el("p", { class: "quiet-ink" }, "How to pay"), el("p", null, me.pay)) : "",
@@ -469,8 +476,22 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); openView(view === "all" ? "write" : "all", true); } });
 }
 function draw() { drawForm(); drawSheet(); drawAll(); }
+/** Opened on another day, or left open overnight: what is due and late is as of today, and an invoice with nothing in it yet is of today. */
+let known = today();
+function newDay() {
+  const v = now();
+  known = today();
+  if (!touchedYet(v) && v.date && v.date < known) { const { no, date, due } = blank(); Object.assign(v, { no, date, due }); drawForm(); }
+  tellMini();
+  drawSheet();
+  drawAll();
+}
+const wake = () => { if (!document.hidden && known !== today()) newDay(); };
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 currentId = now().id;
-draw();
+drawForm();
+newDay();
 openView(view);
 </script>
 </body>

@@ -188,10 +188,10 @@ legend { padding: 0; margin-bottom: 10px; color: var(--muted); font-size: 12px; 
 </dialog>
 
 <script>
-const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "TRY", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "BRL", "MXN", "ARS", "COP", "NGN", "KES", "ZAR"];
-const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", RO: "RON", TR: "TRY", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", AT: "EUR", IE: "EUR", PT: "EUR", FI: "EUR", BE: "EUR" };
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "UAH", "TRY", "INR", "PKR", "BDT", "LKR", "JPY", "CNY", "KRW", "TWD", "SGD", "HKD", "MYR", "THB", "VND", "PHP", "IDR", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "ILS", "EGP", "MAD", "TND", "BRL", "MXN", "ARS", "CLP", "COP", "PEN", "NGN", "GHS", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", RO: "RON", TR: "TRY", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", AT: "EUR", IE: "EUR", PT: "EUR", FI: "EUR", BE: "EUR", IS: "ISK", UA: "UAH", PK: "PKR", BD: "BDT", LK: "LKR", TW: "TWD", HK: "HKD", MY: "MYR", TH: "THB", VN: "VND", PH: "PHP", ID: "IDR", AE: "AED", SA: "SAR", QA: "QAR", KW: "KWD", BH: "BHD", OM: "OMR", JO: "JOD", IL: "ILS", EG: "EGP", MA: "MAD", TN: "TND", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", NG: "NGN", GH: "GHS", KE: "KES" };
 // The notes people pay with, where they are not 5, 10, 20, 50 and 100.
-const NOTES = { USD: [1, 5, 10, 20, 50, 100], CHF: [10, 20, 50, 100, 200], SEK: [20, 50, 100, 200, 500], NOK: [50, 100, 200, 500], DKK: [50, 100, 200, 500], PLN: [10, 20, 50, 100, 200], CZK: [100, 200, 500, 1000, 2000], HUF: [500, 1000, 2000, 5000, 10000], TRY: [10, 20, 50, 100, 200], INR: [10, 20, 50, 100, 200, 500], JPY: [500, 1000, 5000, 10000], KRW: [1000, 5000, 10000, 50000], HKD: [20, 50, 100, 500], THB: [20, 50, 100, 500, 1000], PHP: [20, 50, 100, 500, 1000], IDR: [5000, 10000, 20000, 50000, 100000], ILS: [20, 50, 100, 200], MXN: [20, 50, 100, 200, 500], ARS: [1000, 2000, 10000, 20000], COP: [2000, 5000, 10000, 20000, 50000], NGN: [100, 200, 500, 1000], KES: [50, 100, 200, 500, 1000], ZAR: [10, 20, 50, 100, 200] };
+const NOTES = { USD: [1, 5, 10, 20, 50, 100], CHF: [10, 20, 50, 100, 200], SEK: [20, 50, 100, 200, 500], NOK: [50, 100, 200, 500], DKK: [50, 100, 200, 500], PLN: [10, 20, 50, 100, 200], CZK: [100, 200, 500, 1000, 2000], HUF: [500, 1000, 2000, 5000, 10000], TRY: [10, 20, 50, 100, 200], INR: [10, 20, 50, 100, 200, 500], JPY: [500, 1000, 5000, 10000], KRW: [1000, 5000, 10000, 50000], TWD: [100, 200, 500, 1000], VND: [10000, 20000, 50000, 100000, 200000, 500000], ISK: [500, 1000, 2000, 5000, 10000], CLP: [1000, 2000, 5000, 10000, 20000], PKR: [100, 500, 1000, 5000], KWD: [1, 5, 10, 20], BHD: [1, 5, 10, 20], JOD: [1, 5, 10, 20, 50], HKD: [20, 50, 100, 500], THB: [20, 50, 100, 500, 1000], PHP: [20, 50, 100, 500, 1000], IDR: [5000, 10000, 20000, 50000, 100000], ILS: [20, 50, 100, 200], MXN: [20, 50, 100, 200, 500], ARS: [1000, 2000, 10000, 20000], COP: [2000, 5000, 10000, 20000, 50000], NGN: [100, 200, 500, 1000], KES: [50, 100, 200, 500, 1000], ZAR: [10, 20, 50, 100, 200] };
 const COLOURS = ["Red", "Amber", "Green", "Teal", "Blue", "Purple"];
 const VIEWS = ["till", "takings", "products"];
 const EXAMPLES = [["Lemonade", 2.5, 2, 24], ["Apple cake", 3, 1, 12], ["Oat biscuits", 1.5, 2, null], ["Plum jam", 4.5, 6, 8], ["Herb pot", 5, 3, 10], ["Greeting card", 2, 5, null]];
@@ -230,6 +230,8 @@ const cents = (n) => Math.round((n + 1e-9) * 10 ** digits) / 10 ** digits;
 const money = (n) => moneyFormat.format(cents(n));
 /** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
 const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
+/** A number in a field, with the sign before the cents that is read back here. */
+const inField = (n) => ((1.5).toLocaleString().includes(",") ? String(n).replace(".", ",") : String(n));
 /** A typed number, with a point or a comma; null for what is not one. */
 function read(text) {
   let t = String(text).replace(/[\s']/g, "");
@@ -260,9 +262,9 @@ if (!sale || !Array.isArray(sale.lines)) sale = newSale();
 if (!Array.isArray(sales)) sales = [];
 if (!Array.isArray(products)) products = EXAMPLES.map(([name, price, c, stock]) => ({ id: uid(), name, price, c, stock, demo: true }));
 
-/** What a sale comes to. The slip, the takings and the widget all read it from here. */
+/** What a sale comes to. The slip, the takings and the widget all read it from here. A price from before a currency without cents counts as it is shown. */
 function work(s) {
-  const before = cents(s.lines.reduce((n, l) => n + l.price * l.qty, 0));
+  const before = cents(s.lines.reduce((n, l) => n + cents(l.price) * l.qty, 0));
   const value = s.off ? s.off.value || 0 : 0;
   const off = Math.min(before, cents(s.off && s.off.kind === "pct" ? before * Math.min(100, value) / 100 : value));
   return { before, off, total: cents(before - off), things: s.lines.reduce((n, l) => n + l.qty, 0) };
@@ -341,7 +343,7 @@ $("slip").addEventListener("submit", (e) => {
   if (sale.pay === "cash" && String(sale.given).trim() !== "" && given < w.total) return say(`${money(w.total - given)} is still missing.`, "given");
   const undo = before(true);
   const paid = given > 0 ? cents(given) : null;
-  const done = { id: uid(), at: Date.now(), lines: sale.lines.map(({ pid, name, price, qty, c }) => ({ pid, name, price, qty, c })), off: w.off, total: w.total, pay: sale.pay, given: paid, demo: sale.lines.every((l) => l.demo) };
+  const done = { id: uid(), at: Date.now(), lines: sale.lines.map(({ pid, name, price, qty, c }) => ({ pid, name, price: cents(price), qty, c })), off: w.off, total: w.total, pay: sale.pay, given: paid, demo: sale.lines.every((l) => l.demo) };
   for (const l of sale.lines) { const p = products.find((x) => x.id === l.pid); if (p && typeof p.stock === "number") p.stock = Math.max(0, p.stock - l.qty); }
   sales.push(done);
   sale = newSale();
@@ -384,13 +386,13 @@ function drawSlip() {
   $("sold").replaceChildren(...sale.lines.map((l) => el("div", { class: "sold-row", "data-line": l.id },
     el("div", null, l.name, el("p", { class: "sub" }, `${money(l.price)} each`)),
     el("div", { class: "amount-of" }, el("button", { class: "button", type: "button", "data-by": "-1", "aria-label": l.qty === 1 ? `Take out ${l.name}` : `One ${l.name} less`, onclick: () => step(l, -1) }, "\u2212"), el("span", null, String(l.qty)), el("button", { class: "button", type: "button", "data-by": "1", "aria-label": `One ${l.name} more`, onclick: () => step(l, 1) }, "+")),
-    el("span", { class: "digits" }, money(l.price * l.qty)))));
+    el("span", { class: "digits" }, money(cents(l.price) * l.qty)))));
   $("give-off").hidden = !!sale.off;
   $("off-row").hidden = !sale.off;
   if (sale.off) {
     $("off-pct").checked = sale.off.kind === "pct";
     $("off-amount").checked = sale.off.kind === "amount";
-    if (document.activeElement !== $("off-value")) { $("off-value").value = sale.off.value || ""; $("off-value").removeAttribute("aria-invalid"); }
+    if (document.activeElement !== $("off-value")) { $("off-value").value = inField(sale.off.value || ""); $("off-value").removeAttribute("aria-invalid"); }
   }
   $("by-cash").checked = sale.pay !== "card";
   $("by-card").checked = sale.pay === "card";
@@ -421,7 +423,7 @@ function figures(w = work(sale)) {
   $("finish").textContent = `Finish sale, ${things}`;
 }
 function setGiven(n) {
-  sale.given = String(cents(n));
+  sale.given = inField(cents(n));
   $("given").value = sale.given;
   save("sale", sale);
   figures();
@@ -521,7 +523,7 @@ function openEdit(what) {
   $("edit-title").textContent = other ? "Something else" : p ? "Edit product" : "New product";
   $("p-name").value = p ? p.name : "";
   $("p-name").placeholder = other ? "What it is, if you like" : "What is it called?";
-  $("p-price").value = p ? String(p.price) : "";
+  $("p-price").value = p ? inField(p.price) : "";
   $("p-stock").value = p && typeof p.stock === "number" ? String(p.stock) : "";
   $("p-stock-label").hidden = $("p-colours").hidden = other;
   $("edit-remove").hidden = !p;
@@ -629,7 +631,19 @@ function draw() {
   drawTakings();
   drawProducts();
 }
+/** Opened on another day, or left open overnight: today has its own takings. */
+let known = today();
+function wake() {
+  if (document.hidden || known === today()) return;
+  if (day === known) day = null;
+  known = today();
+  tellMini();
+  draw();
+}
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 setCurrency(currency);
+tellMini();
 draw();
 openView(view);
 </script>

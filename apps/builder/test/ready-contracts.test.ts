@@ -23,6 +23,8 @@ it("a contract that was kept goes on a year after its day, and one that nobody d
   }
   expect(row("Alarm")).toContain("Date has passed");
   expect(row("Window cleaning")).toContain(`ended ${said(day(-10))}`);
+  // It ended as it should, so nothing about it is a warning.
+  expect(row("Window cleaning")).not.toContain("Date has passed");
   // Keep, pressed once the day went by, moves it on too.
   await by.open("Alarm");
   await by.pick("Plan", "Keep");
@@ -74,3 +76,12 @@ it("whoever has the app is told what is new in it", async () => {
   const { html } = await makeReady("contracts");
   expect(newsOf(html.replaceAll("renewsOn(r) {", "later(r) {"), html).comes).toEqual(["A contract you keep goes on to its next year by itself"]);
 });
+
+it("what a supplier costs a year leaves out a contract that is cancelled, as the line at the top does", () => desk("contracts", async (by) => {
+  const add = (contract: string, yearlyCost: number, plan: string) => by.kept.contracts?.add({ contract, supplier: by.kept.suppliers?.all().find((s) => s.name === "New Power")?.id, yearlyCost, renewsOn: day(60), daysOfNotice: 30, plan });
+  by.kept.suppliers?.add({ name: "New Power" });
+  add("Shop", 800, "Keep");
+  add("Old shop", 500, "Cancel");
+  await by.press("Suppliers");
+  expect(by.rows().find((x) => x.includes("New Power"))).toContain("$800 a year");
+}));

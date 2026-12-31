@@ -1,6 +1,7 @@
 // A typed question on its way to being understood: a line of small marks. A word stays a word until something of the table is
 // found in it, and is then a mark that points there: C1 a column, V2 a value, N3 a number, T4 a time, Q5 words in quotation
 // marks, D6 days of the week. What has been understood becomes ";" (or "F" for a condition), so what is left at the end is what was not.
+import { fold } from "./cells";
 import type { Span } from "./time";
 
 export interface Hit { col: number; value: string }
@@ -15,7 +16,7 @@ export type Ref =
 const MARK = { col: "C", value: "V", number: "N", time: "T", quote: "Q", days: "D" } as const;
 
 /** A name or a value as plain words: lower case, no apostrophes, nothing but letters and digits. */
-export const plain = (s: string): string[] => s.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export const plain = (s: string): string[] => fold(s).replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 export class Line {
   marks: string[] = [];
@@ -68,7 +69,7 @@ const TOKEN = new RegExp([
   `"(?<q1>[^"]*)"|“(?<q2>[^”]*)”`,
   String.raw`(?<iso>\d{4}-\d{1,2}-\d{1,2})(?![\d-])`,
   String.raw`(?<dmy>\d{1,2}(?<sep>[/.-])\d{1,2}\k<sep>\d{4})(?!\d)`,
-  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d\d(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
+  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d\d(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th)|\s?(?<many>lakhs?|lacs?|crores?|cr|million|thousand))?)(?![\p{L}\p{N}])`,
   String.raw`(?<word>[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)*['’]?)`,
   `(?<mark>>=|<=|[≥≤><=,;&%]| - )`,
 ].join("|"), "giu");
@@ -78,12 +79,15 @@ const SHORT: Record<string, string[]> = { cant: ["can", "not"], cannot: ["can", 
 /** Those of them that are no word without the apostrophe either, and "wat", which is one letter away. */
 const BARE: Record<string, string[]> = { ...Object.fromEntries(["whats", "whos", "hows", "wheres", "thats", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "dont", "hasnt", "havent", "cant", "ive", "weve"].map((w) => [w, SHORT[w]])), wat: ["what"], wats: ["what", "is"] };
 
+/** Words that say how large the number before them is: "2.5 lakh", "1 crore". */
+const MANY: Readonly<Record<string, number>> = { thousand: 1e3, lakh: 1e5, lac: 1e5, million: 1e6, crore: 1e7, cr: 1e7 };
+
 /** Longer than this is a letter, not a question. */
 export const LONGEST = 500;
 
 export function lineOf(words: string, dateOf: (y: number, m: number, d: number) => Span | null, count: ReadonlyMap<string, number>): Line {
   const line = new Line();
-  for (const m of words.slice(0, LONGEST).matchAll(TOKEN)) {
+  for (const m of words.slice(0, LONGEST).normalize("NFC").matchAll(TOKEN)) {
     const g = m.groups ?? {}, raw = m[0].trim();
     if (g.q1 !== undefined || g.q2 !== undefined) { const text = (g.q1 ?? g.q2).trim(); if (text) line.push(line.mark({ is: "quote", text }), raw); continue; }
     if (g.iso || g.dmy) {
@@ -95,7 +99,7 @@ export function lineOf(words: string, dateOf: (y: number, m: number, d: number) 
       continue;
     }
     if (g.num) {
-      const unit = g.unit?.toLowerCase(), n = Number(`${g.n.replace(/,/g, "")}${g.f?.replace(",", ".") ?? ""}`) * (unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1);
+      const unit = g.unit?.toLowerCase(), n = Number((Number(`${g.n.replace(/,/g, "")}${g.f?.replace(",", ".") ?? ""}`) * (unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : MANY[g.many?.toLowerCase().replace(/s$/, "") ?? ""] ?? 1)).toPrecision(15));
       line.push(line.mark({ is: "number", n: /^[-−]/.test(raw) ? -n : n, money: !!g.cur || (!!g.sign && g.sign !== "%"), percent: g.sign === "%", year: /^(19|20)\d\d$/.test(raw), text: raw.toLowerCase() }), raw);
       continue;
     }

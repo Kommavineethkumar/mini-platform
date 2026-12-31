@@ -83,6 +83,18 @@ describe("csv", () => {
     expect(back).toEqual(rows);
     expect(toCsv([["=1+1", -5]])).toBe("\ufeff'=1+1,-5\r\n");
   });
+  it("goes by Excel's own first line that names the separator, and does not take it for the names of the columns", () => {
+    const t = readTable('\ufeffsep=;\r\nDate;Amount\r\n24/12/2026;"1.250,40"\r\n');
+    expect(t.columns).toEqual(["Date", "Amount"]);
+    expect(t.rows).toEqual([{ line: 3, cells: ["24/12/2026", "1.250,40"] }]);
+    expect(readTable('"sep=,"\nItem,Price; net\nTea,3\n').columns).toEqual(["Item", "Price; net"]);
+    expect(parseCsv("sep=;").rows).toEqual([["sep=", ""]]);
+  });
+  it("finds the semicolons of a bank's file under its title, and takes none in a list of one column for one", () => {
+    expect(parseCsv("Umsätze Girokonto\r\n\r\nBuchungstag;Zweck;Betrag\r\n24.12.2026;Bäckerei, Mitte;-12,50\r\n").rows).toEqual([["Umsätze Girokonto"], ["Buchungstag", "Zweck", "Betrag"], ["24.12.2026", "Bäckerei, Mitte", "-12,50"]]);
+    expect(parseCsv("Chore\nClean; wipe; dry\nSweep\n").rows).toEqual([["Chore"], ["Clean; wipe; dry"], ["Sweep"]]);
+    expect(parseCsv("Chore\nClean; wipe\nSweep; mop\n").rows).toEqual([["Chore"], ["Clean; wipe"], ["Sweep; mop"]]);
+  });
   it("reads a quoted cell that stands a space after the separator, as many tools write them", () => {
     expect(parseCsv('Name, Note, Amount\nFlat, "Pay, 12, now", "1,200.00" \n, "", "5"\n').rows).toEqual([["Name", " Note", " Amount"], ["Flat", "Pay, 12, now", "1,200.00 "], ["", "", "5"]]);
     // A quote that does not close its cell is a mark like any other: 5" is a length.

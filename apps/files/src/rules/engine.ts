@@ -262,6 +262,8 @@ export function rulesActions(host: RulesHost) {
           if (!run || Date.now() - run.at > RUNS_KEPT_MS) throw gone();
           const back: RulesUndone = { back: 0, left: [], moved: [], folder: run.folder, text: "" }, made = new Set<string>(), open = new Map<string, Seen>();
           for (const entry of [...run.entries].reverse()) {
+            // One that is back already: the folder made for it waited for the others.
+            if (entry.undone) for (const at of entry.made ?? []) made.add(at);
             if (!entry.did || entry.undone) continue;
             const stay = (reason: string) => { back.left.push({ name: entry.name, reason }); };
             const ok = async () => { entry.undone = true; back.back++; for (const at of entry.made ?? []) made.add(at); await kv.set(ctx, key, run); };
@@ -289,7 +291,9 @@ export function rulesActions(host: RulesHost) {
             } catch (error) { stay(host.isConflict(error) ? NAME_USED : text(error)); }
           }
           // Only folders the rule made, and only empty ones: without `recursive` the host refuses any other.
-          for (const at of [...made].sort((a, b) => b.length - a.length)) await ctx.cap("host.fs", "remove", { path: host.hostPath(at) }).catch(() => undefined);
+          for (const at of [...made].sort((a, b) => b.length - a.length)) await ctx.cap("host.fs", "remove", { path: host.hostPath(at) }).catch(async () => { if ((await host.stat(ctx, at)).exists) made.delete(at); });
+          // One that went is not the rule's any more, whoever makes it again.
+          if (made.size) { for (const entry of run.entries) if (entry.made) entry.made = entry.made.filter((at) => !made.has(at)); await kv.set(ctx, key, run); }
           back.text = back.left.length ? `${back.back ? "Part of it is undone" : "Nothing was undone"}: ${plural(back.left.length, "file")} stayed.` : "All of it is undone.";
           return back;
         });

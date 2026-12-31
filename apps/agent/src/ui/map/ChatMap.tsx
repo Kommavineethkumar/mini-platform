@@ -7,6 +7,7 @@ import { replyText } from "../../core/chat-export";
 import type { Conversation, Run } from "../../core/types";
 import type { Controller, UiState } from "../controller";
 import { messageBox } from "../keyFocus";
+import { runFailure } from "../runFailure";
 import { directionNames, directionTo, shortWords, threadTree, type ThreadNode } from "../run/branches";
 import { DirectionMenu, type MenuAt } from "./DirectionMenu";
 import { canTryIn, tryBlocked, tryFrom } from "./Directions";
@@ -71,7 +72,7 @@ export function ChatMap({ c, s, conv, onClose, onGo, onCompare }: {
     if (it.kind !== "run") return { who: "", you: false, text: "", files: 0, at: it.at };
     const run = s.runs[it.runId] ?? read[it.runId];
     const state = run && STATE[run.status];
-    const text = run ? replyText(run) || (run.status === "running" ? "Working on it…" : run.error || "No words in this answer") : unread.has(it.runId) ? "This answer could not be read" : "Reading…";
+    const text = run ? replyText(run) || (run.status === "running" ? "Working on it…" : runFailure(run)?.text || run.error || "No words in this answer") : unread.has(it.runId) ? "This answer could not be read" : "Reading…";
     return { who: agent, you: false, text, files: files.get(it.runId) ?? 0, at: it.at, ...(state ? { state } : {}) };
   }, [s.runs, read, unread, files, agent]);
 

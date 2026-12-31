@@ -1,6 +1,6 @@
 // A sheet written as a file, or for the clipboard: Excel, CSV, Markdown and JSON. Text that a spreadsheet would run as a formula stays
 // text in all of them that a spreadsheet opens. Pure.
-import { csvBytes, plainCell, xlsxBytes } from "@mini/tables/file";
+import { csvBytes, onlyWritten, plainCell, xlsxBytes } from "@mini/tables/file";
 import type { OutSheet } from "./sheets";
 
 export type Format = "xlsx" | "csv" | "md" | "json";
@@ -27,7 +27,7 @@ export function plainValue(s: OutSheet, r: number, c: number): string | number |
   const text = s.text(r, c), key = s.key(r, c), col = s.columns[c];
   if (!text.trim()) return null;
   if (key === null) return text;
-  if (col.kind === "number") return col.look.percent ? Number((key / 100).toPrecision(12)) : col.adds || String(key) === text.trim() ? key : text;
+  if (col.kind === "number") return onlyWritten(text, col.adds) ? text : col.look.percent ? Number((key / 100).toPrecision(12)) : col.adds || String(key) === text.trim() ? key : text;
   if (col.kind === "yesno") return key === 1;
   if (col.kind !== "date") return text;
   const d = new Date(key);

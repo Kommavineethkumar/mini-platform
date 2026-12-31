@@ -113,6 +113,12 @@ it("reads a list from a word with a mark, and leaves a number in the title", () 
 
 describe("a last day", () => {
   const on = (l: string) => { const { name, until, where } = understand(l, { thisYear: 2026, today: "2026-12-24" }); return [name, until, where]; };
+  it("is read from the words people use for a day that is near, and 29 February from the next year that has one", () => {
+    // 24 December 2026 is a Thursday.
+    for (const [line, day] of [["Dune until tomorrow", "2026-12-25"], ["Dune due today", "2026-12-24"], ["Dune until Friday", "2026-12-25"], ["Dune due back Thursday", "2026-12-31"], ["Dune due in 3 weeks", "2027-01-14"], ["Dune leaves in 10 days", "2027-01-03"], ["Dune until 29 Feb", "2028-02-29"]] as const) expect(on(line)).toEqual(["Dune", day, undefined]);
+    expect(understand("Dune film out tomorrow", { thisYear: 2026, today: "2026-12-31" })).toMatchObject({ name: "Dune", out: "2027-01-01" });
+    for (const title of ["The Day After Tomorrow", "Get Out", "Freaky Friday", "In 3 Days"]) expect(understand(title, { thisYear: 2026, today: "2026-12-24" }).name).toBe(title);
+  });
   it("is read from the end or between commas, and a title that begins like one stays", () => {
     expect(on("Dune book, library, due back 9 Jan")).toEqual(["Dune", "2027-01-09", "Library"]); expect(on("Heat film on Netflix leaves 31 Dec")).toEqual(["Heat", "2026-12-31", "Netflix"]); expect(on("Emma until 2027-02-01")).toEqual(["Emma", "2027-02-01", undefined]);
     for (const l of ["Until Dawn", "Wait Until Dark", "Till", "Due Date", "Falling Leaves"]) expect(on(l)).toEqual([l, undefined, undefined]);

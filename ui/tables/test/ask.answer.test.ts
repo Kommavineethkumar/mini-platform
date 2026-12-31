@@ -1,6 +1,6 @@
 // The figures: exact, honest about what was left out, and always made of the rows they say they are made of.
 import { describe, expect, it } from "vitest";
-import { answer, find, fits, keep, order, showDate, showNumber, values } from "../src/ask";
+import { answer, find, fits, keep, order, read, showDate, showNumber, values } from "../src/ask";
 import type { Column, Measure, Question, Sheet } from "../src/types";
 import { attendance, bank, budget, contacts, date, type Head, id, money, number, orders, sheetOf, survey, yesno } from "./askSheet";
 
@@ -114,6 +114,15 @@ describe("groups", () => {
   it("does not lay out thousands of quiet days for one mistyped year", () => {
     expect(answer(one(date("D"), ["0206-01-01", "2026-01-01"]), { measure: { of: "rows" }, by: { column: 0, every: "day" }, only: [] }).groups).toHaveLength(2);
   });
+  it("takes a letter and the mark on it, kept apart as a Mac keeps them, for the one letter they are", () => {
+    const sheet = sheetOf(["City", number("N")], [["Málaga", "1"], ["Ma\u0301laga", "2"], ["Oslo", "3"]]), rows = [0, 1, 2];
+    expect(labels(sheet, { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [], order: "own" })).toEqual([["Málaga", 3], ["Oslo", 3]]);
+    for (const typed of ["málaga", "ma\u0301laga"]) {
+      expect([find(sheet, typed), keep(sheet, [{ column: 0, is: "has", text: typed }]), keep(sheet, [{ column: 0, is: "none", values: [typed] }])]).toEqual([[0, 1], [0, 1], [2]]);
+      expect(read(sheet, `total n in ${typed}`, 0)).toMatchObject({ sure: true, question: { only: [{ column: 0, is: "any", values: ["Málaga"] }] } });
+    }
+    expect(order(sheet, rows, { column: 0, down: true })).toEqual([2, 0, 1]);
+  });
   it("gives a few numbers a group each, and many a few round ranges", () => {
     expect(labels(one(number("Stars"), ["5", "4", "5", "1"]), { measure: { of: "rows" }, by: { column: 0 }, only: [] })).toEqual([["1", 1], ["4", 1], ["5", 2]]);
     const marks = one(number("Marks"), Array.from({ length: 101 }, (_, i) => String(i)));
@@ -129,6 +138,22 @@ describe("groups", () => {
     expect(found.length).toBeGreaterThan(5);
     expect(found[found.length - 1]?.[0]).toMatch(/ or more$/);
     expect(found[0]?.[0]).toMatch(/^\$0 to \$\d+$/);
+  });
+  it("comes to an end with a card number among the amounts, and with numbers too long to count between", () => {
+    const small = Array.from({ length: 100 }, (_, i) => String(i + 1)), rows = { of: "rows" } as const;
+    for (const far of ["98765432109876543210", "1e300"]) {
+      const found = labels(one(number("N"), [...small, far]), { measure: rows, by: { column: 0 }, only: [] });
+      expect([found.length, found[0], found.at(-1)]).toEqual([11, ["0 to 10", 9], ["100 or more", 2]]);
+      expect(labels(one(number("N"), [...small, `-${far}`]), { measure: rows, by: { column: 0 }, only: [] })[0]).toEqual(["Under 0", 1]);
+    }
+    // Two neighbours most of the time, and thirty others not far off.
+    const long = raw([...Array.from({ length: 1000 }, (_, i) => 1e18 + (i % 2) * 128), ...Array.from({ length: 30 }, (_, i) => 1e18 + i * 128)], { decimals: 0 });
+    expect(labels(long, { measure: rows, by: { column: 0 }, only: [] }).reduce((n, [, v]) => n + (v ?? 0), 0)).toBe(1030);
+  });
+  it("names ranges of very small numbers apart", () => {
+    const tiny = raw(Array.from({ length: 41 }, (_, i) => i * 5e-9), { decimals: 9 });
+    const names = labels(tiny, { measure: { of: "rows" }, by: { column: 0 }, only: [] }).map((l) => l[0]);
+    expect([names.length, names[0], names[4], names[9]]).toEqual([10, "0 to 0.00000002", "0.00000008 to 0.0000001", "0.00000018 to 0.0000002"]);
   });
   it("keeps the edges of small ranges round", () => {
     const sheet = one(number("pH", 2), Array.from({ length: 60 }, (_, i) => (i / 100).toFixed(2)));

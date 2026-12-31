@@ -1,6 +1,6 @@
 // Remix (Labs; remix.ts): what comes along, who stays credited, and the family a session belongs to.
 import { describe, expect, it } from "vitest";
-import { boardOf, isRemixFrom, listSessions, REMIX_MAKERS, sessionProblem, type Entry, type Item, type RemixFrom, type SessionInfo } from "../src/model";
+import { boardOf, isRemixFrom, listSessions, REMIX_MAKERS, sessionProblem, validItem, type Entry, type Item, type RemixFrom, type SessionInfo } from "../src/model";
 import {
   type Family, cardsToCarry, carryChoices, creditText, familyOf, freshRemix, makersOf, pathUp, remixCards, remixesOf, remixFrom, remixLab, remixTitle, writtenCards,
 } from "../src/remix";
@@ -45,6 +45,18 @@ describe("what comes along", () => {
     ]);
     const other = remixCards(cardsToCarry(board, "all"), "brainstorm", "build", () => "x");
     expect(new Set(other.map((c) => c.card.lane))).toEqual(new Set(["todo"]));
+  });
+  it("takes pictures and links along, and the cards written while names were off, still without a name", () => {
+    const media = { k: "link", url: "https://example.com/plan", host: "example.com" } as const;
+    const views = boardOf([
+      { id: "m", value: { t: "card", text: "The plan", lane: "ideas", by: asha, at: 1, media } }, { id: "q", value: { t: "card", text: "Less noise", lane: "ideas", at: 2, anon: true } }, appCard,
+    ], "brainstorm", "asha", true);
+    const made = remixCards(cardsToCarry(views, "all"), "brainstorm", "brainstorm", () => "n").map((c) => c.card);
+    expect(made).toEqual([
+      { t: "card", text: "The plan", lane: "ideas", by: asha, at: 1, media }, { t: "card", text: "Less noise", lane: "ideas", at: 2, anon: true },
+    ]);
+    for (const c of made) expect(validItem("n", c)).toBeNull();
+    expect(makersOf(views)).toEqual([asha]);
   });
   it("keeps a short credit line that the list accepts", () => {
     const from = remixFrom({ session: "s1", title: "Offsite", kind: "brainstorm" }, board, 4);

@@ -41,6 +41,25 @@ const REFUSED: readonly (readonly [string, RegExp])[] = [
 describe("a column in plain words", () => {
   it.each(MEANT)("%s", (words, meant) => { expect(said(words)).toBe(meant); });
   it.each(REFUSED)("refuses: %s", (words, why) => { const r = read(s, words); expect([r.work, why.test(r.note ?? "") || r.note]).toEqual([null, true]); });
+  it("holds what is not to be between two numbers, or is less than or equal to one", () => {
+    expect(said("'Odd' when amount is not between 50 and 200")).toBe("Odd when Amount is not from $50 to $200, otherwise nothing");
+    expect(said("'Low' when stock is less than or equal to 5")).toBe("Low when Stock is at most 5, otherwise nothing");
+  });
+  it("tells a percentage of the whole from one of another column in the same row", async () => {
+    const t = await sheetFrom("Customer,Price,Tax,Total\nLin,10,2,12\nBo,20,3,23\n"), of = (words: string): string => said(words, t);
+    expect(of("tax as a percentage of total")).toBe("? Tax divided by Total");
+    expect(of("tax as % of price")).toBe("? Tax divided by Price");
+    expect([of("tax as a percentage of total tax"), of("percentage of total tax"), of("tax as a percentage of the total of all rows")]).toEqual(Array(3).fill("Tax as a percentage of the total"));
+    // There is no such figure to be had in one step, and what is close to it is not passed off as it.
+    expect(said("amount as a percentage of the total for each customer")).toBe("? Amount as a percentage of the total");
+    expect(said("price as a percentage of total amount")).toBe("no");
+  });
+  it("does not take 10% of the tax for 10% of the price, nor two halves of a name for two columns", async () => {
+    const t = await sheetFrom("Price,Tax,Cost - fixed\n10,2,4\n20,3,5\n");
+    for (const w of ["price minus 10% of tax", "price plus 5 percent of the tax", "10% of price plus tax"]) expect(read(t, w), w).toMatchObject({ work: null, note: expect.stringMatching(/^One step at a time/) });
+    expect([said("price minus 10% tax", t), said("price plus tax of 10%", t), said("10% of tax", t)]).toEqual(["Price minus 10%", "Price plus 10%", "10% of Tax"]);
+    expect([said("cost - fixed", t), said("cost - fixed plus price", t), said("price times price", t)]).toEqual(["no", "Cost - fixed plus Price", "Price times Price"]);
+  });
   it("says nothing of nothing", () => { expect(read(s, "  ")).toEqual({ work: null, sure: false }); });
 
   it("takes the name that is typed with it", () => {

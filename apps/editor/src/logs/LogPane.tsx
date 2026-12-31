@@ -193,7 +193,7 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
   const fresh = s.unseen === null ? 0 : rows.length - (rows.length && rows.id(rows.length - 1) >= s.unseen ? rows.row(s.unseen) : rows.length);
   const kind = f.kind >= 0 ? store.kinds[f.kind] : undefined;
   const many = sel !== null && s.mark !== null && s.mark !== sel ? Math.abs(rows.row(s.mark) - rows.row(sel)) + 1 : 1;
-  const found = file.query ? (file.searching && !file.hits ? "Looking" : file.hits ? `${count(file.hits)}${file.searching ? " so far" : ""}` : "None") : "";
+  const found = file.query ? (file.searching && !file.hits ? "Looking" : file.hits ? `${count(file.hits)}${file.searching || file.unfinished ? " so far" : ""}` : file.unfinished ? "Not finished" : "None") : "";
   const notice = s.gone ? "This file is no longer there. What was read still shows." : file.startedOver && s.told !== file.startedOver ? "This file was emptied or replaced while it was open. This is the new one." : "";
 
   return <section ref={root} class="lg" aria-label={`Log ${name}`} onKeyDownCapture={() => { keyed.current = true; }} onPointerDownCapture={() => { keyed.current = false; }} onKeyDown={(e) => {
@@ -205,11 +205,11 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
           onInput={(e) => { const v = e.currentTarget.value; s.typed = v; clearTimeout(typing.current); typing.current = setTimeout(() => look(v), v.trim() ? 220 : 0); redraw(); }}
           onKeyDown={(e) => {
             if (e.isComposing) return;
-            if (e.key === "Enter") { e.preventDefault(); clearTimeout(typing.current); if (readQueryWords(s.typed) !== (file.query?.words ?? "")) look(s.typed); else step(e.shiftKey ? 1 : -1); }
+            if (e.key === "Enter") { e.preventDefault(); clearTimeout(typing.current); if (file.unfinished || readQueryWords(s.typed) !== (file.query?.words ?? "")) look(s.typed); else step(e.shiftKey ? 1 : -1); }
             else if (e.key === "Escape" && s.typed) { e.preventDefault(); e.stopPropagation(); clearTimeout(typing.current); look(""); }
             else if (e.key === "ArrowDown") { e.preventDefault(); root.current?.querySelector<HTMLElement>(".lg-box")?.focus(); }
           }} />
-        <span class="lg-found num" role="status">{found}</span>
+        <span class="lg-found num" role="status" title={file.unfinished ? "A part of the file could not be read. Press Enter to look again." : undefined}>{found}</span>
         {file.hits > 1 && <><button type="button" class="lg-step-b" aria-label="The one before" title="The one before (Enter)" onClick={() => step(-1)}><Icon name="up" size={14} /></button><button type="button" class="lg-step-b" aria-label="The one after" title="The one after (Shift+Enter)" onClick={() => step(1)}><Icon name="down" size={14} /></button></>}
       </label>
       {there.length > 1 && <Button size="sm" kind="ghost" haspopup="menu" expanded={menu?.what === "levels"} label={`Levels shown: ${levelsSaid}`} pressed={undefined} class={f.levels.every(Boolean) ? "lg-levels" : "lg-levels lg-chosen"} onClick={openMenu("levels", 240)}><Icon name="filter" size={14} /><span class="lg-word">{levelsSaid}</span><Icon name="down" size={12} /></Button>}

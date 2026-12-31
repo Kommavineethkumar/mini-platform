@@ -222,6 +222,20 @@ describe("a PDF that was renamed", () => {
     await more("Copy citation");
     expect(fx.copied.at(-1)).toBe("Lee, Ann. A paper. 2019.");
   });
+  it("is shown as it was looked at before, at the size it had", async () => {
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs.find((p) => p.path === "papers/paper.pdf")?.print).toBeTruthy());
+    const zoom = async (to: number) => { await act(async () => { must(stub.props).onZoom(to); }); await flush(); };
+    await zoom(1.5);
+    const size = () => [stub.props?.view.fit, stub.props?.view.zoom], was = size();
+    await new Promise((r) => setTimeout(r, 450));
+    await open({ path: "plants.pdf" });
+    await zoom(0.5);
+    expect(size()).not.toEqual(was);
+    rename("papers/paper.pdf", "papers/final.pdf");
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(size()).toEqual(was));
+  });
   it("keeps its bookmarks, listed at once, and gives them back on Undo", async () => {
     fx.records = [];
     await open({ path: "papers/paper.pdf" });
@@ -358,6 +372,76 @@ describe("a PDF that was renamed", () => {
     expect(stub.props?.view.page).toBe(2);
     expect(host.querySelector("h1")?.textContent).toBeTruthy();
     expect(quotesAt("archive/walls.pdf")).toHaveLength(3);
+  });
+  /** The document of the test before is open still, and its last line may only now be written. */
+  const fresh = async () => { await open({ path: "plants.pdf" }); await flush(); fx.kv.delete(homeKey("ws-a")); };
+  it("is found from the screen that could not open it, and then opens where the person was in it", async () => {
+    await fresh();
+    await known();
+    rename("papers/paper.pdf", "archive/walls.pdf");
+    await act(async () => { must(fx.listeners.get("params"))({ path: "papers/paper.pdf" } as never); });
+    await settled(() => expect(byText("Find it", host)).toBeTruthy());
+    await press(byText("Find it", host));
+    await settled(() => expect(document.querySelector(".find-pdf-same")).toBeTruthy());
+    await press(byText("Use this one"));
+    await ready();
+    expect(stub.props?.view.page).toBe(4);
+    await settled(() => expect(fx.records.map((r) => [r.path, r.page])).toContainEqual(["archive/walls.pdf", 4]));
+    expect(fx.records.some((r) => r.path === "papers/paper.pdf")).toBe(false);
+    await undo();
+    await settled(() => expect(fx.records.map((r) => [r.path, r.page])).toContainEqual(["papers/paper.pdf", 4]));
+  });
+  it("keeps the page reached at the PDF's new path when it is found from All PDFs, and not where one was read already", async () => {
+    await fresh();
+    fx.kv.set(key("plants.pdf"), writeStudy(three(), "Plants"));
+    await known();
+    rename("papers/paper.pdf", "archive/walls.pdf");
+    const find = async () => {
+      await more("Study this PDF");
+      await settled(() => expect(byText("All PDFs")).toBeTruthy());
+      await press(byText("All PDFs"));
+      await settled(() => expect(label("Find it: A paper")).toBeTruthy());
+      await press(label("Find it: A paper"));
+      await settled(() => expect(document.querySelector(".find-pdf-same")).toBeTruthy());
+      await press(byText("Use this one"));
+    };
+    await find();
+    await settled(() => expect(fx.records.map((r) => [r.path, r.page])).toContainEqual(["archive/walls.pdf", 4]));
+    await undo();
+    await settled(() => expect(fx.records.map((r) => r.path)).toContain("papers/paper.pdf"));
+    expect(fx.records.map((r) => r.path)).not.toContain("archive/walls.pdf");
+    fx.records.push({ path: "archive/walls.pdf", page: 2, pages: 5, progress: 0.25, title: "" });
+    await press(label("Find it: A paper"));
+    await settled(() => expect(document.querySelector(".find-pdf-same")).toBeTruthy());
+    await press(byText("Use this one"));
+    await settled(() => expect(fx.records.map((r) => r.path)).not.toContain("papers/paper.pdf"));
+    expect(fx.records.find((r) => r.path === "archive/walls.pdf")?.page).toBe(2);
+  });
+});
+
+describe("a PDF that was saved again with more or fewer pages", () => {
+  const left = async (page: number, pages: number, at: Record<string, unknown> = {}) => {
+    await open({ path: "plants.pdf" }); await flush();
+    fx.records = [{ path: "papers/paper.pdf", page, pages, progress: 0.5, title: "A paper" }]; fx.toasts.length = 0; fx.offers.length = 0;
+    await open({ path: "papers/paper.pdf", ...at });
+  };
+  it("offers the page the person was on, and goes there on a press", async () => {
+    await left(4, 9);
+    expect([stub.props?.view.page, fx.toasts, fx.offers]).toEqual([1, ["This PDF has changed. You were on page 4 of 9."], ["Go to page 4"]]);
+    await undo();
+    expect(stub.props?.view.page).toBe(4);
+    await open({ path: "plants.pdf" });
+    fx.toasts.length = 0;
+    await open({ path: "papers/paper.pdf" });
+    expect([stub.props?.view.page, fx.toasts]).toEqual([4, []]);
+  });
+  it("offers its last page when it is shorter now, and nothing when it was left at its start or a page was asked for", async () => {
+    await left(8, 9);
+    expect(fx.offers).toEqual(["Go to page 5"]);
+    await left(1, 9);
+    expect(fx.toasts).toEqual([]);
+    await left(4, 9, { page: 2 });
+    expect([stub.props?.view.page, fx.toasts]).toEqual([2, []]);
   });
 });
 

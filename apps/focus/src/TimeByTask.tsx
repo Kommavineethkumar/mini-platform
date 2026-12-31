@@ -7,8 +7,10 @@ import { saveCsv } from "@mini/bring/save";
 import { dayStamp } from "@mini/bring/text";
 import { blocksCsv } from "./blocksCsv";
 import { copyText } from "@mini/kit/src/copyText";
+import { LOG_KEY } from "./blockEnd";
 import { countsOf, countWords, pausesSaid, type Pause } from "./pauses";
 import { blocksSaid, DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./spentTime";
+import { readKey } from "./store";
 
 const hourOf = (hour: number): string => new Date(2026, 0, 5, hour).toLocaleTimeString([], { hour: "numeric" });
 const dateOf = (ms: number): string => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
@@ -49,9 +51,9 @@ export function TimeByTask(props: { workspace: string | undefined; changed: stri
     const paused = (props.pauses ?? []).filter((p) => p.at >= week.from && p.at < (which === "this" ? Number.POSITIVE_INFINITY : monday)), pausedLine = pausesSaid(paused, which, hourOf);
     const pausedCounts = pausedLine ? countsOf(paused).map(countWords).join(" · ") : "";
     const copy = async () => setSaid(await copyText([weekText(week, sentence, say, dateOf), ...(pausedLine ? ["", pausedLine, pausedCounts] : [])].join("\n")) ? "Copied." : "It could not be copied.");
-    // Every block Focus still has, not only this week's: the list on screen goes back two weeks.
+    // Every block Focus still has, read as it is kept: the list an action answers goes back 90 days at most.
     const exportAll = async () => {
-      const all = await mini.call<unknown>("focus.digest.list.v1", { sinceDays: 90, limit: KEPT_BLOCKS, expectedWorkspace: workspace }).then(spentOf, () => null);
+      const all = workspace ? await readKey(mini, LOG_KEY, workspace).then((digests) => spentOf({ digests }), () => null) : null;
       setSaid(!all ? "Your finished blocks could not be read." : saveCsv(`Focus blocks ${dayStamp()}.csv`, blocksCsv(all)) ? `Saved ${blocksSaid(all.length)}${all.length >= KEPT_BLOCKS ? ", the latest Focus keeps" : ""}.` : "The file could not be saved.");
     };
     body = <>

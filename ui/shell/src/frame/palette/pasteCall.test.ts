@@ -120,6 +120,8 @@ describe("secrets never go into a copied line", () => {
     expect(looksSecret("ghp_abcdefghijklmnopqrstuvwxyz0123")).toBe(true);
     expect(looksSecret("sk-live-abcdefghijklmnopqrstu")).toBe(true);
     expect(looksSecret("aZ3kP9qL2mX7vB1nC8dF4gH6jK0sT5wY")).toBe(true);
+    for (const s of [`gl${"pat-"}a1B2c3D4e5F6g7H8i9J0`, "Bearer a1b2.c3d4.e5f6", "postgres://app:sunshine@db.example/main", `-----BEGIN PRIVATE ${"KEY"}-----\nMIIE`]) expect(looksSecret(s), s).toBe(true);
+    for (const s of ["Basic understanding", "https://a.example:8443/@ada", "mailto:ada@example.com"]) expect(looksSecret(s), s).toBe(false);
     expect(looksSecret("Quarterly plan for the team")).toBe(false);
     expect(looksSecret(42)).toBe(false);
   });

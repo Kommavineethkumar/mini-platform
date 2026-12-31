@@ -4,6 +4,7 @@ import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
 import frontdesk from "../src/core/ready/pages/frontdesk";
+import homes from "../src/core/ready/pages/homes";
 import incident from "../src/core/ready/pages/incident";
 import jobs from "../src/core/ready/pages/jobs";
 import runsheet from "../src/core/ready/pages/runsheet";
@@ -126,6 +127,51 @@ describe("Incidents", () => {
       await press("The shop is down");
       await press("Tell everybody");
       expect(kept.updates.all().map((u) => [u.incident, u.text]).sort()).toEqual([[mail.id, "The queue is long"], [shop.id, "Nobody can pay"]].sort());
+    });
+  });
+});
+
+describe("Homes", () => {
+  it("does not remind of an inspection in a home that is no longer looked after", async () => {
+    await use(homes, async ({ kept, said }) => {
+      const texts = () => (said("reminders") as { text: string }[]).map((r) => r.text);
+      for (const home of ["Mill Lane 4", "Shore Street 9"]) { const h = kept.homes.add({ home, tenant: "Rosa Lind", lead: "Tom Reed" }); kept.checks.add({ name: `Regular: ${home}`, home: h.id, kind: "Regular", day: inDays(3), who: "Tom Reed" }); }
+      await drawn();
+      expect(texts()).toEqual(["Inspection today: Mill Lane 4", "Inspection today: Shore Street 9"]);
+      const gone = kept.homes.all().find((h) => h.home === "Mill Lane 4") as { id: string };
+      kept.homes.update(gone.id, { closed: true });
+      await drawn();
+      expect(texts()).toEqual(["Inspection today: Shore Street 9"]);
+    });
+  });
+  it("keeps who told of a request once somebody else lives there, and counts a repair before the tenant knows of it", { timeout: 30_000 }, async () => {
+    await use(homes, async ({ kept, press, text }) => {
+      const home = kept.homes.add({ home: "Mill Lane 4", tenant: "Rosa Lind" });
+      kept.requests.add({ home: home.id, what: "The tap drips", state: "Fixed", cost: 40, who: "Tom Reed", told: inDays(-3) });
+      await drawn();
+      await press("Homes");
+      expect(text("#home .facts")).toMatch(/Repairs in 12 months\s*40/);
+      await press("The tap drips");
+      await press("Rosa Lind knows");
+      kept.homes.update(home.id, { tenant: "Jon Berg" });
+      await drawn();
+      expect(text("#request")).toContain("Rosa Lind told us");
+      expect(text("#request")).not.toContain("Jon Berg");
+    });
+  });
+  it("an inspection that is finished before its day was on the day it was finished, and Undo has its day again", { timeout: 30_000 }, async () => {
+    await use(homes, async ({ kept, press, fill, text }) => {
+      const home = kept.homes.add({ home: "Mill Lane 4", tenant: "Rosa Lind", every: 12, rooms: "Hall" });
+      const check = kept.checks.add({ name: "Regular: Mill Lane 4", home: home.id, kind: "Regular", day: inDays(9), who: "Tom Reed" });
+      kept.rooms.add({ check: check.id, room: "Hall", state: "Good" });
+      await drawn();
+      await press("Inspections");
+      await press("Finish it");
+      await fill({});
+      expect(kept.checks.get(check.id)).toMatchObject({ doneOn: inDays(0), day: inDays(0) });
+      expect(text("#say-error")).toBe("");
+      await press("Undo");
+      expect(kept.checks.get(check.id)).toMatchObject({ doneOn: "", day: inDays(9) });
     });
   });
 });

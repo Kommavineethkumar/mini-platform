@@ -158,6 +158,17 @@ describe("its own file", () => {
     expect(await balances()).toEqual(sums);
     expect((await full()).people.map((p) => p.name)).toEqual(["Me", "=Ana", "Ben", "Lee, Carla"]);
   });
+  it("keeps three decimals when a spreadsheet saved it again with a comma before them", async () => {
+    await run("sharedcosts.group.add.v1", { name: "Salmiya", people: ["Ana", "Ben"], currency: "KWD" });
+    await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 1.25, paidBy: "Me", date: "2026-12-31" });
+    await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 1250, paidBy: "Ana", date: "2027-01-01" });
+    const f = await run("sharedcosts.export.v1", {}), sums = await balances(), before = await kept();
+    const german = f.csv.replace(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/g, ";").replace(/(\d)\.(\d{3})(?=;)/g, "$1,$2").replace(/^(\d{4})-(\d\d)-(\d\d)/gm, "$3.$2.$1");
+    expect(german).toContain("31.12.2026;Cost;\"Tea\";\"Me\";\"Me, Ana, Ben\";1,250;KWD");
+    restore(); start();
+    expect(await bring(german)).toMatchObject({ added: 2, leftOut: 0 });
+    expect([await balances(), await kept()]).toEqual([sums, before]);
+  });
   it("brings back the items of a bill, and leaves them out where the file was changed", async () => {
     await flat();
     await run("sharedcosts.cost.add.v1", { what: "Big dinner", amount: 1100, items: [{ what: "Pizza", amount: 600, for: ["Me", "Ben"] }, { what: "Wine", amount: 400, for: ["Lee, Carla"] }] });

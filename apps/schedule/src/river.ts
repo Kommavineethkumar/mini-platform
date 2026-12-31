@@ -9,6 +9,7 @@
 import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, isAbout, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
 import { projectIn } from "./about";
 import { isTimed, type OverlayItem } from "./overlays";
+import { isWholeDays } from "./wholeDays";
 
 /** Schedule's own Labs switch (manifest setting `labsRiver`). */
 export const RIVER_LAB = "labsRiver";
@@ -311,12 +312,13 @@ export interface IslandsAhead<T> {
 
 /**
  * The next two islands of today (events that are not check-ins and have not ended), and the water around them. Only today
- * counts: the river is one day, and an island tomorrow is not "next" on it.
+ * counts: the river is one day, and an island tomorrow is not "next" on it. A birthday or a trip is on all day and is no
+ * island: nobody is in it until midnight.
  */
 export function nextIslands<T extends { value: { start: number; end: number; title: string } }>(occurrences: T[], now: number): IslandsAhead<T> {
   const end = addDays(startOfDay(now), 1);
   const islands = occurrences
-    .filter((o) => !isBuoy(o.value) && o.value.end > now && o.value.start < end)
+    .filter((o) => !isBuoy(o.value) && !isWholeDays(o.value) && o.value.end > now && o.value.start < end)
     .sort((a, b) => a.value.start - b.value.start || a.value.end - b.value.end || (a.value.title < b.value.title ? -1 : a.value.title > b.value.title ? 1 : 0))
     .slice(0, 2);
   const first = islands[0], second = islands[1];

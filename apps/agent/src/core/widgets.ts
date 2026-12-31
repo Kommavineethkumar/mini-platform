@@ -4,6 +4,7 @@
 import { BOT_HUES, BOT_IDENTITY_LIMITS, type WidgetAction, type WidgetAdd, type WidgetAvatar } from "@mini/types";
 import type { BotRuntimeState } from "./bot-engine";
 import { botStateLine, failedRunsWait, failuresInARow } from "./bot-standing-words";
+import { failureLine } from "./run-failure";
 import { numbersMasked } from "./stain-number";
 import type { Run, RunStatus, RunSummary, Step } from "./types";
 
@@ -124,7 +125,7 @@ export function runsWidget(runs: RunSummary[], input: { limit?: number } | undef
       const known = live.get(r.id), took = howLong((r.endedAt ?? now) - r.startedAt), paused = known?.run?.paused ?? r.paused;
       const words = r.status === "waiting" ? "Waiting for you"
         : r.status === "running" ? (paused ? "Paused" : known?.asked === "pause" ? "Pausing at its next step" : doingNow(known?.run))
-        : r.status === "error" ? line(r.error, 120) || "It did not say what went wrong" : r.status === "interrupted" ? "Cut off. Open it to carry on" : `Ran for ${took}`;
+        : r.status === "error" ? line(r.error && failureLine(r.error), 160) || "It did not say what went wrong" : r.status === "interrupted" ? "Cut off. Open it to carry on" : `Ran for ${took}`;
       const button = only ? undefined : holds.get(r.id);
       return {
         id: r.id, title: r.title || "Untitled run", subtitle: going(r) ? `${took} · ${words}` : words,

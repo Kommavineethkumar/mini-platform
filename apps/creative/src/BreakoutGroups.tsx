@@ -12,7 +12,7 @@ import {
 } from "./breakout";
 import { focusLost } from "./keepFocus";
 import type { Board, Entry, Item, Person } from "./model";
-import { roomNow } from "./roomClock";
+import { roomNow, useRoomTime } from "./roomClock";
 import "./breakout.css";
 
 
@@ -23,20 +23,12 @@ export function useBreakoutLab(): boolean {
   return on;
 }
 
-/** The longest a timer may wait: a browser fires a longer one at once. */
-const MAX_WAIT = 2 ** 31 - 1;
-
 /** Whether the tables are on, drawn again only when they start or end: the bar's own clock ticks without the board. */
 export function useBreakoutLive(b: Breakout | null): boolean {
-  const [, tick] = useState(0);
   const now = roomNow();
   const live = breakoutOn(b, now);
   const next = b === null ? null : now < b.starts ? b.starts : now < b.ends ? b.ends : null;
-  useEffect(() => {
-    if (next === null) return;
-    const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - roomNow()) + 20));
-    return () => clearTimeout(t);
-  }, [next]);
+  useRoomTime(next);
   return live;
 }
 
@@ -138,7 +130,9 @@ export function BreakoutSetup({ people, me, hueOf, topics, onStart, onClose }: {
           </li>
         ))}
       </ul>
-      {empty > 0 && others > 0 && <p class="muted bo-hint">People who arrive later pick a table themselves.</p>}
+      {others === 0
+        ? <p class="muted bo-hint">Nobody else is here yet. People who arrive later pick a table themselves.</p>
+        : empty > 0 && <p class="muted bo-hint">People who arrive later pick a table themselves.</p>}
       <Checkbox checked={floating} onChange={setFloating} label="I'll float between the tables" sub="You sit at no table: you see every table and can visit one." />
       {topics.length > 0 && (
         <Checkbox checked={withCards} onChange={setWithCards} label="Each table starts from a card on the board" sub="The cards with the most votes are shared out, one to a table." />

@@ -172,13 +172,16 @@ function rangesOf(sheet: Sheet, col: number, found: number[]): Ranges {
     if (at(0.05) - low > 2 * core) { low = at(0.05); under = true; }
   }
   // 1, 2 or 5 followed by noughts. Kept as a whole number and a power of ten, so that the edges come out exactly round.
-  const wide = Math.max((high - low) / RANGES, whole ? 1 : 0), power = Math.floor(Math.log10(wide));
+  // Never finer than two such numbers can be told apart: a step that a number of 18 digits does not notice would be counted for ever.
+  const wide = Math.max((high - low) / RANGES, whole ? 1 : 0, Math.max(Math.abs(low), Math.abs(high)) / 2 ** 50), power = Math.floor(Math.log10(wide));
   let ten = power, step = 1;
   for (const s of [1, 2, 5, 10]) if (s * 10 ** power >= wide * (1 - 1e-9)) { step = s; break; }
   if (step === 10) { step = 1; ten = power + 1; }
   const edge = (k: number): number => ten >= 0 ? k * step * 10 ** ten : (k * step) / 10 ** -ten;
   const place = (v: number): number => {
     let k = Math.floor(v / edge(1));
+    // One far out of the others' reach has no exact place among them, and needs none.
+    if (!Number.isSafeInteger(k)) return k;
     while (v < edge(k)) k--;
     while (v >= edge(k + 1)) k++;
     return k;

@@ -3,7 +3,7 @@ import { type Budget, budgetOf, daysLeft, daysOf, limitOf, monthFor, paceOf } fr
 import { budgetFigures, type BudgetFull } from "./budgetWords";
 import { sayIn } from "./answers";
 import { isDay, isMonth, monthOf } from "./days";
-import { effectsOf, type Entry, type Group, isPayment, worthOf } from "./group";
+import { budgetFor, effectsOf, type Entry, type Group, isPayment, worthOf } from "./group";
 import { readAmount, toDecimal } from "./money";
 
 export interface BudgetFields {
@@ -46,10 +46,10 @@ export function budgetIn(g: Group, entries: readonly Entry[], today: string, ask
   const b = budgetOf(g);
   if (!b) return undefined;
   const month = monthFor(b, today, asked), its = entries.flatMap((e) => (isPayment(e) || (month && monthOf(e.date) !== month) ? [] : [e])), costs = its.map((c) => ({ date: c.date, value: worthOf(c, g.currency) }));
-  const spent = costs.reduce((n, c) => n + c.value, 0), limit = limitOf(b, g.people.length), span = daysOf(b, month), pace = span && paceOf(costs, limit, span, today), me = g.people.find((p) => p.me), dec = (n: number): number => toDecimal(n, g.currency);
+  const people = budgetFor(g.people, month === monthOf(today)), spent = costs.reduce((n, c) => n + c.value, 0), limit = limitOf(b, people), span = daysOf(b, month), pace = span && paceOf(costs, limit, span, today), me = g.people.find((p) => p.me), dec = (n: number): number => toDecimal(n, g.currency);
   const mine = me && its.reduce((n, c) => n + (effectsOf(c, g.currency).find((x) => x.person === me.id)?.part ?? 0), 0);
   return {
-    ...budgetFigures(b, g.people.length, spent, month, g.currency, today, sayIn(g.currency)), today, ...(b.each && mine !== undefined ? { myPart: dec(mine) } : {}),
+    ...budgetFigures(b, people, spent, month, g.currency, today, sayIn(g.currency)), today, ...(b.each && mine !== undefined ? { myPart: dec(mine) } : {}),
     ...(pace && span ? { day: daysLeft(span, today).day, pace: pace.state, ...(pace.expected === undefined ? {} : { expected: dec(pace.expected) }), once: dec(pace.once) } : {}),
   };
 }

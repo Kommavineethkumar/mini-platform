@@ -43,6 +43,8 @@ describe("how far along", () => {
     expect(at({ date: "2026-10-31", every: "month" }, "2027-02-10")).toBe("2027-01-31"); expect(at({ date: "2026-10-31", every: "month" }, "2027-03-10")).toBe("2027-02-28");
     expect(at({ date: "2024-02-29", yearly: true }, "2028-06-01")).toBe("2028-02-29"); expect(at({ date: "2024-02-29", yearly: true }, "2027-06-01")).toBe("2027-02-28");
     expect(startOf(row({ name: "Bins", date: "2026-12-01", every: "week" }), TODAY)).toBe("2026-12-22");
+    // Every year, for the first time in two: there was none before it, so it counts from the day it was added.
+    expect(startOf(row({ name: "Wedding", date: "2028-06-06", yearly: true }), TODAY)).toBe("2026-11-14");
   });
   it("goes to the next round number when it counts up, and says nothing of what has passed", () => {
     expect(alongOf(row({ name: "Stopped smoking", date: "2026-01-01", up: true }), TODAY, NOW)).toMatchObject({ from: "2026-07-01", to: "2027-01-01", next: "1 year" });

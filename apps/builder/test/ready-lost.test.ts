@@ -80,6 +80,25 @@ it("On call: a plan that ended weeks ago goes on from now, not in the past", () 
   for (const s of added) expect(String(s.start) < at(8 * 24)).toBe(true);
 }));
 
+it("On call: where each has a whole week, the next one is whose turn it is, and not the same person again", { timeout: 20_000 }, () => use(oncall, async (by) => {
+  const shifts = by.kept.shifts as Kept, week = (n: number) => ({ start: later(at(-24), n * 7), end: later(at(-24), n * 7 + 7) });
+  shifts.add({ who: "Ana Costa", ...week(0) });
+  shifts.add({ who: "Tom Reed", ...week(1) });
+  await drawn();
+  await by.press("Shifts");
+  const names = () => shifts.all().filter((s) => !s.demo).sort((a, b) => String(a.start).localeCompare(String(b.start))).map((s) => s.who);
+  for (let i = 0; i < 3; i++) await by.press("Same again next week");
+  expect(names()).toEqual(["Ana Costa", "Tom Reed", "Ana Costa", "Tom Reed", "Ana Costa"]);
+  expect(shifts.all().map((s) => s.start)).toContain(week(4).start);
+  // Somebody who joins comes round too.
+  shifts.add({ who: "Mira Olsen", ...week(5) });
+  await drawn();
+  for (let i = 0; i < 2; i++) await by.press("Same again next week");
+  expect(names().slice(-3)).toEqual(["Mira Olsen", "Tom Reed", "Ana Costa"]);
+  for (let i = 0; i < 2; i++) await by.press("Same again next week");
+  expect(names().slice(-2)).toEqual(["Mira Olsen", "Tom Reed"]);
+}));
+
 it("Guest rooms: a room handed over before the day is planned keeps the name, also once it is planned", () => use(hotel, async (by) => {
   const rooms = by.kept.rooms as Kept, room = rooms.add({ room: "101", plan: "Stays", planFor: at(-24).slice(0, 10), state: "Ready", who: "Ana Costa" });
   await drawn();
@@ -279,3 +298,10 @@ it.each([["Rooms", rooms, "#copy-week", "uses"], ["Product roadmap", roadmap, "#
   expect((by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toContain("\n");
   expect(read).toBeLessThanOrEqual(2);
 }));
+// Everybody who was not in the lead had the word "false" beside their name.
+it("Score keeper: only whoever leads has a word beside the name", () => use(score, async (by) => {
+  expect(by.text("#lanes .lane-name")).toBe("Ana|Ben");
+  by.type("#entry-rows .entry-row:nth-child(1) input", "5");
+  await by.send("#entry");
+  expect(by.text("#lanes .lane-name")).toBe("AnaLeads|Ben");
+}, { "app:games": [{ id: "g", name: "", players: [{ id: "a", name: "Ana", c: 1 }, { id: "b", name: "Ben", c: 2 }], low: false, target: null, rounds: [], start: 1, ended: null, by: null }], "app:current": "g" }));

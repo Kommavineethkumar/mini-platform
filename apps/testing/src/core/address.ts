@@ -31,11 +31,10 @@ export function takeSignIn(url: string): { url: string; user: string; secret: st
   return { url: `${scheme}${rest}`, user: decode(at < 0 ? who : who.slice(0, at)), secret: at < 0 ? "" : decode(who.slice(at + 1)) };
 }
 
-/** The pairs after `?`. The address is the one place they are kept. Ids are the positions, so a row keeps its focus while it is typed in. */
-export const readQuery = (url: string): Pair[] => {
-  const { query } = splitUrl(url);
-  return query ? query.split("&").map((p, i) => { const at = p.indexOf("="); return { id: `q${i}`, name: decode(at < 0 ? p : p.slice(0, at)), value: at < 0 ? "" : decode(p.slice(at + 1)) }; }) : [];
-};
+/** `a=1&b=2` as pairs. Ids are the positions, so a row keeps its focus while it is typed in. */
+export const readPairs = (text: string): Pair[] => (text ? text.split("&").map((p, i) => { const at = p.indexOf("="); return { id: `q${i}`, name: decode(at < 0 ? p : p.slice(0, at)), value: at < 0 ? "" : decode(p.slice(at + 1)) }; }) : []);
+/** The pairs after `?`. The address is the one place they are kept. */
+export const readQuery = (url: string): Pair[] => readPairs(splitUrl(url).query);
 export function writeQuery(url: string, pairs: readonly Pick<Pair, "name" | "value">[]): string {
   const at = url.search(/[?#]/), base = at < 0 ? url : url.slice(0, at), { hash } = splitUrl(url);
   const q = pairs.map((p) => (p.value === "" && p.name !== "" ? encode(p.name) : `${encode(p.name)}=${encode(p.value)}`)).join("&");

@@ -685,7 +685,7 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
   });
 
   const state = (o: Record<string, unknown> = {}) => ({ conv: { id: "x" }, runs: {}, slots: { limit: 2, running: 1, queued: 0 }, session: { running: true, queue: [{ id: "q1", text: "then tag them", how: "queue" }] }, ...o });
-  const fake = () => ({ state: state(), updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), interruptAndSend: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } });
+  const fake = () => ({ state: state(), set: vi.fn(), updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), interruptAndSend: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } });
 
   it("a queued message is edited in place, or sent now by interrupting the run", async () => {
     const c = fake();
@@ -769,6 +769,19 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
     await act(() => render(<Queue c={c as never} s={c.state as never} />, root));
     expect(byLabel<HTMLInputElement>("Edit queued message", root)?.value).toBe("keep this unsaved update");
     expect(c.updateQueuedMessage).not.toHaveBeenCalled();
+  });
+
+  it("queued editor hands the changed words to the message box when the message leaves first", async () => {
+    const { c, box } = await queuedEditor();
+    await type(box, "then tag only the new ones");
+    c.state = state({ session: { running: true, queue: [] } });
+    await act(() => render(<Queue c={c as never} s={c.state as never} />, root));
+    expect(c.set.mock.calls).toEqual([[{ prefill: { text: "then tag only the new ones", n: 1 }, info: expect.stringContaining("went out before your change") }]]);
+    // One opened and left as it was says nothing.
+    const again = await queuedEditor();
+    again.c.state = state({ session: { running: true, queue: [] } });
+    await act(() => render(<Queue c={again.c as never} s={again.c.state as never} />, root));
+    expect(again.c.set).not.toHaveBeenCalled();
   });
 
   it("a bot's queue is shown but cannot be edited, re-routed, interrupted or removed", async () => {

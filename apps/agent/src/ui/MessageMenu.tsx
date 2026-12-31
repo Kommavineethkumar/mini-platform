@@ -352,7 +352,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   };
   const label = `More actions for this ${what}`;
   const canMakeApp = makeApp && what === "answer" && !!notes && !!text.trim();
-  const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
+  // Looks through every run of the chat, so only for a menu that is open: each message on screen has one, drawn again as an answer streams.
+  const canTeach = open?.kind === "menu" && !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
   const answer = what === "answer" && !!text.trim();
   const canTry = typeof c.branchChatFromItem === "function" && canTryIn(c.state.conv);

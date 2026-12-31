@@ -111,6 +111,41 @@ describe("weigh up a choice", () => {
     expect(value.choices.map((c) => c.card).sort()).toEqual(["c1", "c2"]);
   });
 
+  it("brings a question that did not go through back with its words and cards, to put again once", async () => {
+    const list = cards(), room = await open({ labsDecide: true }, list);
+    room.update.mockRejectedValueOnce(new Error("no line"));
+    await more();
+    await act(() => { must(items().find((i) => i.textContent?.includes("Weigh up a choice"))).click(); });
+    await settle();
+    const field = must(document.body.querySelector<HTMLInputElement>('.mini-dialog input[type="text"], .mini-dialog input:not([type])'));
+    await act(() => { field.value = "Where do we go?"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    for (const box of document.body.querySelectorAll<HTMLInputElement>('.mini-dialog input[type="checkbox"]')) await act(() => { box.click(); });
+    await act(() => { must(button("Start")).click(); });
+    await settle();
+    const dialog = must(document.body.querySelector(".mini-dialog"));
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("Couldn't put the question");
+    expect(dialog.textContent).toContain("2 picked");
+    await act(() => { must(button("Start")).click(); });
+    await settle();
+    const [first, second] = room.update.mock.calls as unknown as [string, { q: string }][];
+    expect(must(second)[1].q).toBe("Where do we go?");
+    expect(must(second)[0]).toBe(must(first)[0]);
+    expect(document.body.querySelector(".mini-dialog")).toBeNull();
+  });
+
+  it("does not count a picked card that somebody deletes before the question is put", async () => {
+    const list = cards(), room = await open({ labsDecide: true }, list);
+    await more();
+    await act(() => { must(items().find((i) => i.textContent?.includes("Weigh up a choice"))).click(); });
+    await settle();
+    for (const box of document.body.querySelectorAll<HTMLInputElement>('.mini-dialog input[type="checkbox"]')) await act(() => { box.click(); });
+    expect(button("Start")?.disabled).toBe(false);
+    await act(() => { list.splice(0, 1); room.change(); });
+    await settle();
+    expect(button("Start")?.disabled).toBe(true);
+    expect(document.body.querySelector(".mini-dialog")?.textContent).toContain("pick one more");
+  });
+
   it("adds a reason for a choice as its own entry, and shows the balance", async () => {
     const room = await open({ labsDecide: true }, [...cards(), question(), { id: reasonId(D, "r0"), value: { t: "reason", d: D, card: "c2", side: "against", text: "Too windy", big: true, by: ben, at: 6 } }]);
     const panel = root.querySelector(".dz-panel");

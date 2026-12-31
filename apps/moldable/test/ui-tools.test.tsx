@@ -56,15 +56,17 @@ describe("Tools", () => {
     expect(t.services.session.listTools()[0]).toMatchObject({ enabled: true, error: undefined });
   });
 
-  it("says which view the device could not keep, with Try again", async () => {
-    let say: (titles: string[]) => void = () => {}, tries = 0;
-    const t = await open(async ({ services }) => { services.views = { onUnsaved: (f) => { say = f; f([]); return () => {}; }, again: () => { tries++; } }; });
-    expect(t.ui.q(".mini-banner")).toBeNull();
-    say(["Prices"]);
+  it("says when it is the view's own `when` that failed, not that there is nothing to show", async () => {
+    const t = await open(async ({ services }) => {
+      await services.session.run("const rows = [1, 2]; const none = null;");
+      await services.session.saveTool({ id: "a", title: "A", source: VIEW("A", "isArray(v)"), enabled: true });
+    });
+    expect(t.ui.q('.sf-preview, [role="alert"]')?.textContent).toBe("No variable in Play fits this view. Its when failed for rows: isArray is not defined.");
+    // One that fits a value says nothing of those it stops at.
+    await act(async () => { await t.services.session.saveTool({ id: "a", title: "A", source: VIEW("A", "v.length > 0"), enabled: true }); });
     await settle();
-    expect(t.ui.q(".mini-banner")!.textContent).toContain("Your changes to “Prices” could not be saved on this device");
-    await click(t.ui.byText("button", "Try again"));
-    expect(tries).toBe(1);
+    expect(t.ui.q('[role="alert"]')).toBeNull();
+    expect(t.ui.host.textContent).toContain("Shows rows from Play.");
   });
 
   it("switches a view on and off", async () => {

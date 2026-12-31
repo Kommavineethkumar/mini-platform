@@ -20,6 +20,12 @@ describe("which place is gone", () => {
     expect(placeGone(tree(TEAM), TEAM, tree(away, null, false))).toBeNull();
     expect(placeGone(tree(away), away, tree(TEAM))).toBeNull();
   });
+  it("reads a team whose Portal gave no list of projects", () => {
+    const bare = tree(TEAM);
+    for (const w of bare.accounts[0]!.orgs[0]!.workspaces) delete (w as { projects?: unknown }).projects;
+    expect(placeGone(bare, TEAM, tree(away))).toBeNull();
+    expect(placeGone(bare, TEAM, tree(away, null))).toBe("Studio");
+  });
 });
 
 it("shows the start of long words and copies all of them", async () => {

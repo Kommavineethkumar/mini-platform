@@ -2,7 +2,7 @@
 // the keyboard and a screen reader, so the SVG itself is a single labelled image.
 import { cut } from "../core/cut";
 import { useId, useMemo, useState } from "preact/hooks";
-import { numberInFull, numberSaid, scaleOf } from "../core/lineScale";
+import { marksSaid, numberInFull, scaleOf } from "../core/lineScale";
 import { layeredLayout, squarify } from "../core/layout";
 import type { ViewSpec } from "../core/views";
 import type { Inspect } from "./BasicViews";
@@ -46,24 +46,28 @@ export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
 
 /** A bar marked by a change made by talking is drawn in its tone and always carries its word after the value. */
 function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspect }) {
-  const noteW = Math.max(0, ...items.map((i) => (i.note ? i.note.length * 7 + 14 : 0)));
+  const noteW = items.reduce((w, i) => Math.max(w, i.note ? i.note.length * 7 + 14 : 0), 0);
   const said = (n: number) => `${numberInFull(n)}${unit ? ` ${unit}` : ""}`;
   // The longest bar leaves room for its own figure, however long that is.
-  const [rowH, labelW, valueW] = [24, 120, Math.max(90, ...items.map((i) => said(i.n).length * 7 + 14)) + noteW];
+  const [rowH, labelW, valueW] = [24, 120, items.reduce((w, i) => Math.max(w, said(i.n).length * 7 + 14), 90) + noteW];
   const W = 330 + valueW;
-  const max = Math.max(1, ...items.map((i) => i.n));
+  // The bars share the room from the lowest number to the highest, with zero always in it: one below zero grows to the left of it.
+  const size = (n: number) => (Number.isFinite(n) ? n : 0);
+  const low = items.reduce((a, i) => Math.min(a, size(i.n)), 0), high = items.reduce((a, i) => Math.max(a, size(i.n)), 0);
+  // Halved, so that the two ends together are a number too.
+  const room = W - labelW - valueW, across = (n: number) => (size(n) / 2 / (high / 2 - low / 2 || 1)) * room, zero = labelW - across(low);
   const top = items.reduce((a, b) => (b.n > a.n ? b : a), items[0]);
   const marked = items.filter((i) => i.note).length;
   const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${said(top.n)}` : ""}${marked ? `, ${marked} marked` : ""}.`;
   return (
     <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
       {items.map((it, i) => {
-        const w = (Math.max(0, it.n) / max) * (W - labelW - valueW);
+        const w = Math.abs(across(it.n)), left = it.n < 0 ? zero - w : zero;
         return (
           <g transform={`translate(0 ${i * rowH})`} onClick={() => onInspect(it.value, it.label)}>
             <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{cut(it.label, 18)}</text>
-            <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
-            <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
+            <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={left} y={5} width={w} height={14} rx={2} />
+            <text class="mo-svg-text mo-num" x={left + w + 6} y={16}>
               {said(it.n)}
               {it.note && <tspan class={`mo-bar-note mo-bar-note-${it.tone ?? "warn"}`} dx={8}>{it.note}</tspan>}
             </text>
@@ -81,7 +85,7 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
   const nameW = one ? 14 : Math.min(120, 16 + Math.max(...series.map((s) => Math.min(s.name.length, 14))) * 7);
   const [W, H, top, foot] = [560, small ? 132 : 220, 12, 24];
   const scale = useMemo(() => scaleOf(series.flatMap((s) => s.values), small ? 2 : 4), [series, small]);
-  const left = 12 + Math.max(...scale.ticks.map((t) => numberSaid(t).length)) * 7;
+  const marks = marksSaid(scale.ticks), left = 12 + Math.max(...marks.map((m) => m.length)) * 7;
   const [plotW, plotH] = [W - left - nameW, H - top - foot];
   const x = (i: number) => left + (points.length < 2 ? plotW / 2 : (i / (points.length - 1)) * plotW);
   const y = (n: number) => top + plotH - ((n - scale.min) / (scale.max - scale.min)) * plotH;
@@ -97,7 +101,7 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
     const box = e.currentTarget.getBoundingClientRect(), px = ((e.clientX - box.left) / (box.width || 1)) * W;
     return Math.max(0, Math.min(points.length - 1, Math.round(((px - left) / plotW) * (points.length - 1))));
   };
-  const said = (n: number | null | undefined) => (n == null ? "none" : `${numberSaid(n)}${unit ? ` ${unit}` : ""}`);
+  const said = (n: number | null | undefined) => (n == null ? "none" : `${numberInFull(n)}${unit ? ` ${unit}` : ""}`);
   const first = points[0], last = points[points.length - 1], here = at === null ? undefined : points[at];
   const tip = here ? [here.label, ...series.map((s) => (one ? said(s.values[at!]) : `${s.name}  ${said(s.values[at!])}`))] : [];
   const tipW = Math.max(0, ...tip.map((t) => t.length * 6.6)) + 16, tipX = at === null ? 0 : x(at) + 10 + tipW > W ? x(at) - 10 - tipW : x(at) + 10;
@@ -106,9 +110,9 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
       aria-label={`Line chart, ${points.length} points${first && last ? `, ${first.label} to ${last.label}` : ""}. ${series.map((s) => `${one ? "" : `${s.name} `}from ${said(s.values[0])} to ${said(s.values[s.values.length - 1])}`).join(", ")}.`}
       onPointerMove={(e) => setAt(nearest(e))} onPointerLeave={() => setAt(null)}
       onClick={(e) => { const p = points[nearest(e)]; if (p) onInspect(p.value, p.label); }}>
-      {scale.ticks.map((t) => <g key={t}>
+      {scale.ticks.map((t, i) => <g key={t}>
         <line class={t === 0 ? "mo-base" : "mo-gridline"} x1={left} x2={left + plotW} y1={y(t)} y2={y(t)} />
-        <text class="mo-svg-text mo-num" x={left - 8} y={y(t) + 4} text-anchor="end">{numberSaid(t)}</text>
+        <text class="mo-svg-text mo-num" x={left - 8} y={y(t) + 4} text-anchor="end">{marks[i]}</text>
       </g>)}
       {first && <text class="mo-svg-text mo-faint" x={left} y={H - 6}>{cut(first.label, 16)}</text>}
       {last && points.length > 1 && <text class="mo-svg-text mo-faint" x={left + plotW} y={H - 6} text-anchor="end">{cut(last.label, 16)}</text>}

@@ -32,7 +32,10 @@ export function startUnpack(jobs: Jobs, path: string, opened?: OpenZip, chosen?:
         const to = goal ?? goalOf(path, layout, items, whole);
         const out = await unpack(open.source, open.zip, layout, items, to, whole, packSteps, { go: watch.go, progress: (done, share) => watch.progress(done, share, items.length) });
         noteJob("unpack", path)(out);
-        return { kind: "copy", total: out.done.length, done: out.done, failed: out.failed, stopped: out.stopped, ...(out.at === undefined ? {} : { folder: out.at }), ...(to.kind === "file" ? { file: true as const } : {}), ...unpackedWords(out, items.length, to) };
+        // All of it was asked for: what stayed in the zip is told, or the zip might be thrown away for empty.
+        const stayed = whole ? [...layout.items.flatMap((item) => item.why ? [{ path: item.path, why: item.why }] : []), ...layout.left.map(({ name, why }) => ({ path: name, why }))] : [];
+        const failed = [...out.failed, ...stayed];
+        return { kind: "copy", total: out.done.length, done: out.done, failed, stopped: out.stopped, ...(out.at === undefined ? {} : { folder: out.at }), ...(to.kind === "file" ? { file: true as const } : {}), ...unpackedWords({ ...out, failed }, items.length && items.length + stayed.length, to) };
       } catch (error) { return refused(path, `${leaf(path)} was not unpacked.`, error); }
     },
   });

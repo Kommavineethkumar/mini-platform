@@ -50,6 +50,7 @@ export function createDebriefPlatform(mini: Mini): DebriefPlatform {
         title: item.title,
         notes: item.notes,
         ...(item.assignee ? { assignee: item.assignee.id.startsWith("user:") ? item.assignee.id : `user:${item.assignee.id}` } : {}),
+        ...(item.due ? { due: item.due.start } : {}),
         ...(item.labels.length ? { labels: item.labels } : {}),
       }, onWait);
       return { id: out.task.id };

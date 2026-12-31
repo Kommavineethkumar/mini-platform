@@ -4,10 +4,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { troubleOf } from "../src/core/backup-model";
 import type { Run } from "../src/core/types";
 import type { Controller } from "../src/ui/controller";
 import { RunBody } from "../src/ui/parts";
-import { runFailureWords } from "../src/ui/runFailure";
+import { noAnswer, runFailure, runFailureWords } from "../src/ui/runFailure";
 import { runSaid } from "../src/ui/runSaid";
 
 let host: HTMLElement;
@@ -47,6 +48,33 @@ describe("why an answer failed, in plain words", () => {
     expect(runFailureWords(error)?.text).toContain(words);
     expect(runFailureWords(error)?.help).toBe(help);
   });
+  /** As the host hands a refusal over: the service's sentence, or what it sent in its place, with the status beside it. */
+  const refused = (error: string, status?: number) => runFailure(run({ error, attempts: [{ attempt: 1, startedAt: 1, trouble: troubleOf(Object.assign(new Error(error), { code: "upstream_error", detail: { status, attempts: 1 } })) }] } as Partial<Run>));
+  it.each([
+    [401, "No auth credentials found", "did not let your account or key do this", "settings"],
+    [401, "the provider returned an error without a message", "did not let your account or key do this", "settings"],
+    [402, "This request requires more credits, or fewer max_tokens.", "no credit left", "settings"],
+    [403, "<html><head><title>403 Forbidden</title></head></html>", "network may be in the way", "settings"],
+    [403, "Country, region, or territory not supported", "not offered in the country", "model"],
+    [404, "404 page not found", "did not find the AI service at the address", "settings"],
+    [404, 'model "qwen9" not found, try pulling it first', "not available to your account", "model"],
+    [413, "<html>\r\n<head><title>413 Request Entity Too Large</title></head></html>", "Take out a file or picture", "retry"],
+    [413, "Request exceeds the maximum size", "Take out a file or picture", "retry"],
+    [429, "Request too large for gpt-5 in organization org-1 on tokens per min (TPM): Limit 30000, Requested 50000.", "more than your account with the AI service may send", "model"],
+    [500, "the provider returned an error without a message", "busy right now", "retry"],
+    [504, "<html><head><title>504 Gateway Time-out</title></head></html>", "busy right now", "retry"],
+    [400, "the provider returned an error without a message", "without saying why", "retry"],
+    [400, "registry.ollama.ai/library/gemma:2b does not support tools", "can only chat", "model"],
+    [400, "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).", "too long", "retry"],
+    [undefined, "the connection to the provider was lost: peer closed connection without sending TLS close_notify", "connection to the AI service was lost", "retry"],
+    [undefined, "could not reach the ollama provider `ollama`: io: Connection refused (os error 111)", "Check that Ollama is running", "retry"],
+  ])("%s %s", (status, error, words, help) => {
+    expect(refused(error, status)?.text).toContain(words);
+    expect(refused(error, status)?.help).toBe(help);
+  });
+  it("says that a fault of Mini's own is not the person's message, without a programmer's words", () => {
+    for (const error of ["Cannot read properties of undefined (reading 'x')", "e.map is not a function", "[object Object]"]) expect(runFailure({ error })?.text).toBe("Something in Mini did not work. It was not your message. Try again.");
+  });
   it("leaves a failure it does not know as it came", () => {
     for (const e of ["the model went away", "", undefined]) expect(runFailureWords(e)).toBeUndefined();
   });
@@ -76,4 +104,26 @@ it("an answer cut off at its length limit offers Continue first, and still Retry
   expect(buttons()).toContain("Retry");
   await press("Continue");
   expect(calls).toEqual(["continue"]);
+});
+
+describe("a run that ended without a word", () => {
+  const step = (over: object = {}) => [{ id: "s1", kind: "tool", action: "files.read.v1", title: "Read a file", status: "ok", startedAt: 1, endedAt: 2, ...over }] as unknown as Run["steps"];
+  const line = () => host.querySelector(".run-stopped")?.textContent;
+  it("says so, on screen and aloud, instead of showing nothing", async () => {
+    const r = run({ status: "done", reason: "end_turn", segments: [{ type: "thinking", text: "hmm" }] } as Partial<Run>);
+    await show(r);
+    expect(line()).toBe("The model did not write an answer. Try again, or choose another model.");
+    expect(runSaid({ runs: { r1: r } } as never, r)?.text).toBe(line());
+  });
+  it("does not suggest trying again once steps were taken: they would be taken twice", async () => {
+    await show(run({ status: "done", reason: "end_turn", steps: step(), segments: [{ type: "step", stepId: "s1" }] } as Partial<Run>));
+    expect(line()).toBe("The model ended without writing an answer. Ask it what it found or did.");
+  });
+  it("keeps quiet about an answer, a card, and a scheduled run", () => {
+    const ended = (over: object) => noAnswer(run({ status: "done", reason: "end_turn", ...over } as Partial<Run>));
+    expect(ended({ segments: [{ type: "text", text: "Yes." }] })).toBeUndefined();
+    expect(ended({ steps: step({ surface: {} }) })).toBeUndefined();
+    expect(ended({ triggerSource: "schedule" })).toBeUndefined();
+    expect(ended({ status: "running" })).toBeUndefined();
+  });
 });

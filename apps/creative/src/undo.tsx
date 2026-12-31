@@ -15,6 +15,8 @@ export interface Removed<T> {
   /** The notice, such as "Card deleted". */
   text: string;
   items: { id: string; value: T }[];
+  /** Which of what went with the item may still come back, asked as it is put back. */
+  fits?: (rest: { id: string; value: T }[]) => { id: string; value: T }[];
   /**
    * A step that was not a removal (a card moved to another lane; Builder telling the session what changed, sessionInStep.ts):
    * how to take it back, in place of putting `items` back. Resolves false when the moment has passed.
@@ -92,7 +94,7 @@ export function useUndo<T>(room: Room<T> | null) {
       }
       const [first, ...rest] = o.removed.items;
       if (!first || r.get(first.id) !== undefined) return false;
-      const missing = rest.filter((i) => r.get(i.id) === undefined);
+      const gone = rest.filter((i) => r.get(i.id) === undefined), missing = o.removed.fits?.(gone) ?? gone;
       if (missing.length === 0) await r.update(first.id, first.value);
       else await r.batch([first, ...missing].map((i) => ({ op: "set" as const, id: i.id, value: i.value })));
       return seq.current === attempt;

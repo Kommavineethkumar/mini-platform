@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/policy";
+import { moreRow, press } from "./menus";
 
 const must = <T,>(v: T | null | undefined, what = "a value"): T => {
   if (v == null) throw new Error(`expected ${what}`);
@@ -15,12 +16,13 @@ const api = vi.hoisted(() => ({
   read: vi.fn(async () => ({ preview: { kind: "text", content: "a" }, revision: "r" })),
   recent: vi.fn(async () => ({ items: [] })),
   bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  rename: vi.fn(), create: vi.fn(),
 }));
 const fs = vi.hoisted(() => ({ cb: null as null | ((c: unknown[]) => void), paths: [] as string[], slot: "full-page", off: vi.fn() }));
 vi.mock("../src/api", () => ({ api, explain: String }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" }, view: { params: {}, get slot() { return fs.slot; } }, on: () => () => {}, handle: () => () => {},
-  ui: { setTitle: () => {} },
+  ui: { setTitle: () => {}, toast: () => {} },
   fs: { watch: async (p: string, cb: (c: unknown[]) => void) => { fs.paths.push(p); fs.cb = cb; return fs.off; } },
 } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -278,6 +280,35 @@ it("says that the open file is gone, keeps what it said, and reads it again when
     await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("saved anew"));
     expect(root.textContent).not.toContain("no longer in its folder");
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["renamed", "made"] as const)("shows the file under its new name when the folder is read again before Files hears that it was %s", async (how) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = (path: string) => ({ path, name: path, kind: "file", size: 1, mtime: 1 });
+  let confirm = (_: unknown) => {};
+  api[how === "renamed" ? "rename" : "create"].mockImplementationOnce(() => new Promise((done) => { confirm = done; }));
+  const after = how === "renamed" ? [row("new.txt")] : [row("a.txt"), row("new.txt")];
+  try {
+    api.list.mockResolvedValueOnce({ path: "", entries: [row("a.txt")] });
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("a"));
+    await press(how === "renamed" ? moreRow(root, "Rename file") : root.querySelector<HTMLButtonElement>('[aria-label^="New file"]'));
+    const field = must(document.body.querySelector<HTMLInputElement>(".name-input"), "the name field");
+    await act(() => { field.value = "new.txt"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press([...document.body.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button')].find((b) => /^(Rename|Create file)$/.test(b.textContent?.trim() ?? "")));
+    // The disk has it already, and the folder is read again while the answer is still on its way.
+    const before = api.list.mock.calls.length;
+    api.list.mockImplementation(async (path: string) => ({ path, entries: after }));
+    await act(() => { fs.cb?.([{ name: "new.txt", kind: "created" }]); });
+    await vi.waitFor(() => expect(api.list.mock.calls.length).toBe(before + 1), { timeout: 2000 });
+    await act(async () => { confirm(how === "renamed" ? { from: "a.txt", path: "new.txt" } : { path: "new.txt", bytes: 0 }); });
+    await vi.waitFor(() => expect(root.querySelector(".preview-title h2")?.textContent).toBe("new.txt"));
+    expect(root.textContent).not.toContain("no longer in its folder");
+  } finally {
+    api.list.mockImplementation(async (path: string) => ({ path, entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 1 }] }));
     await act(() => render(null, root));
     root.remove();
   }

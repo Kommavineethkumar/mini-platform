@@ -27,6 +27,14 @@ it("tells the person's own time from everybody else's, and keeps no words and no
   expect(JSON.stringify(taken)).not.toMatch(/Secret|Ben|Dov/);
 });
 
+it("a birthday on the schedule, from midnight to midnight, leaves the day's times to be offered", () => {
+  const birthday = { title: "Zoe's birthday", start: stamp(3, 0), end: stamp(4, 0) }, taken = takenOf({ events: [birthday, { ...birthday, yours: false }, ev(3, 9, 10)], othersBusy: [{ person: "Ben", start: stamp(3, 0), end: stamp(5, 0) }] });
+  expect(taken).toEqual({ mine: [{ start: at(3, 9), end: at(3, 10) }], others: [] });
+  expect(suits(taken as Taken, at(3, 8))).toEqual({ times: ["3 10:00", "3 13:00", "4 9:00"], clear: true });
+  // Overnight is not whole days.
+  expect(takenOf({ events: [{ start: stamp(3, 22), end: stamp(4, 0) }] })?.mine).toHaveLength(1);
+});
+
 it("an answer that may lack something, or is none, says nothing is free", () => {
   for (const bad of [null, "x", {}, { events: "x" }, { events: [], truncated: true }, { events: [], incomplete: true }, { events: [], problem: "Too many days." }]) expect(takenOf(bad)).toBeNull();
   expect(takenOf({ events: [] })).toEqual(none);

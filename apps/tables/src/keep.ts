@@ -246,5 +246,20 @@ export class Keep {
   dropDraft(path: string, kind: DraftKind = "now"): Promise<void> { return kind === "now" ? this.put(path, undefined) : this.store.delete(DRAFT_PREFIX[kind] + pathKey(path), this.workspace); }
 }
 
+/**
+ * Changes that wait beside a file, and later ones that have to wait too: both as one, the later over the earlier. Rows added at the end
+ * come after one another. Null where rows or columns came or went in either, for those only fit the file they were made in.
+ */
+export function bothDrafts(first: Draft, then: Draft): Draft | null {
+  if (first.shapes || then.shapes) return null;
+  const cells = new Map<string, Typed>(), rows = { ...first.rows, ...then.rows }, end = { ...rows }, lay = (c: Typed): void => { cells.set(`${c.sheet} ${c.row}:${c.col}`, c); };
+  for (const c of then.cells) end[c.sheet] = Math.max(end[c.sheet] ?? 0, c.row + 1);
+  for (const c of first.cells) { const had = first.rows[c.sheet]; lay(had !== undefined && c.row >= had ? { ...c, row: end[c.sheet] + c.row - had } : c); }
+  then.cells.forEach(lay);
+  // Put together once already, if the later ones could not be let go of then.
+  if (first.at === then.at && then.cells.every((c) => first.cells.some((x) => x.sheet === c.sheet && x.row === c.row && x.col === c.col && x.text === c.text))) return first;
+  const { n: _, ...rest } = then;
+  return { ...rest, rows, cells: [...cells.values()] };
+}
 export const fitsDraft = (d: Draft): boolean => new TextEncoder().encode(JSON.stringify(packed(d))).length <= MAX_DRAFT_BYTES;
 export const fitsMade = (m: Made): boolean => new TextEncoder().encode(JSON.stringify(m)).length <= MAX_DRAFT_BYTES;

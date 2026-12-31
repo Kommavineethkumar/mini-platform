@@ -3,10 +3,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, inPlace, isNetAsk, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, detailMasked, guestBadge, guestWaiting, inPlace, isNetAsk, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
+import { summaryShown } from "./summaryShown";
+import { questionShown } from "../pages/requests/logic";
 
 const RISKS: Risk[] = ["low", "medium", "high"];
 const NINE: ActionKind[] = ["send", "pay", "delete", "edit", "run", "site", "share", "install", "guest"];
@@ -526,6 +528,39 @@ describe("copy helpers", () => {
   });
   it("shows control characters", () => {
     expect(visibleControls("a\x1b[2Jb")).toBe("a␛[2Jb");
+  });
+});
+
+describe("a character that turns the text around it", () => {
+  const TURN = "\u202e", ANY = /[\u202a-\u202e\u2066-\u2069]/;
+  const texts = (v: unknown): string => JSON.stringify(v);
+
+  it("shows as a mark in every line of a card that Mini builds, so that a file or a command reads as what it is", () => {
+    const run = cardFor(req({ kind: "action", action: "terminal.run.v1", summary: `Run ${TURN}a thing`, detail: { seen: { command: `cp report${TURN}fdp.sh ~/`, cwd: `~/a\u2066b` } } }));
+    const del = cardFor(req({ action: "files.delete.v1", summary: `Delete invoice${TURN}fdp.exe`, detail: { seen: { path: `/work/invoice${TURN}fdp.exe` } } }));
+    for (const c of [run, del]) { expect(texts(c)).not.toMatch(ANY); expect(c.title).toContain("\ufffd"); }
+  });
+
+  it("shows as a mark on a card that the host built, and what is decided stays as it was", () => {
+    const cell = (text: string) => ({ text, source: "mini" });
+    const card = {
+      v: 1, kind: "send", risk: "medium", title: `Send to ${TURN}gro.elpmaxe@a`, who: { kind: "agent", name: "Mini" },
+      what: { ...cell(`Send${TURN}`), sub: `one${TURN}` }, where: cell(`Mail · ${TURN}gro.elpmaxe@a`), cost: cell("Free"), undo: { ...cell("Can't be undone"), state: "no" },
+      because: { by: "agent", text: `Because${TURN}` }, facts: [{ title: `Now${TURN}`, lines: [`a${TURN}b`] }], preview: { kind: "command", text: `rm ${TURN}x` },
+      offers: [{ id: "deny", label: "Don't allow", decision: "deny" }, { id: "once", label: "Allow once", decision: "allow_once" }], flags: [], routedTo: "user", expiresAt: 1,
+    };
+    const r = req({ detail: { card } }), shown = cardFor(r);
+    expect(texts(shown)).not.toMatch(ANY);
+    expect(shown.where.text).toBe("Mail · \ufffdgro.elpmaxe@a");
+    expect(shown.offers.map((o) => o.decision)).toEqual(["deny", "allow_once"]);
+    expect(texts(r)).toContain(TURN);
+  });
+
+  it("shows as a mark in the details, the notice and a question, and leaves words written from right to left alone", () => {
+    expect(texts(detailMasked({ input: { to: [`x${TURN}y`] } }))).not.toMatch(ANY);
+    expect(summaryShown(`Open ${TURN}x`)).toBe("Open \ufffdx");
+    expect(questionShown({ prompt: `Is ${TURN}x`, choices: [{ id: "a", label: `y${TURN}` }], allowText: false }).prompt).toBe("Is \ufffdx");
+    expect(cardFor(req({ summary: "שלום \u200fעולם" })).title).toBe("שלום \u200fעולם");
   });
 });
 

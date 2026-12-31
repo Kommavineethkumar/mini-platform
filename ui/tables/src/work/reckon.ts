@@ -80,7 +80,8 @@ export function shapeOf(w: Work, from: Cells, grouped = false): Shape {
   const a = unitOf(w.a, from), b = unitOf(w.b, from), u = resultUnit(w.op, a, b), all = [a, b];
   if (u.percent) return percents(w.digits);
   // Whole figures put together stay whole, so money without cents gets none; anything else may have some.
-  const whole = w.op !== "by" && all.every((x) => x.whole), sides = { prefix: u.prefix, suffix: u.suffix };
+  const whole = w.op !== "by" && all.every((x) => x.whole), lakh = [w.a, w.b].some((t) => isCol(t) && from.column(t.col)?.look.lakh);
+  const sides = { prefix: u.prefix, suffix: u.suffix, ...(lakh ? { lakh } as const : {}) };
   if (u.money || (grouped && whole)) {
     const d = whole ? 0 : Math.min(w.digits, Math.max(2, ...all.filter((x) => x.money).map((x) => x.decimals)));
     return numbers({ ...sides, decimals: d }, true, `${quoted(u.prefix)}${digitsCode(grouped ? "#,##0" : "0", d)}${quoted(u.suffix)}`, d);
@@ -221,8 +222,17 @@ export function cutShort(w: Work, from: Cells, rows: number): boolean {
   for (let r = 0; r < rows && r < 500; r++) { const a = at(r), b = all(r); if (typeof a === "number" && typeof b === "number" && Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(b))) return true; }
   return false;
 }
+/** "Rate plus 5", where Rate is 12%, is 17% and not 512%: a bare number that is put on a percentage or taken off it is one too. */
+function asRate(w: Extract<Work, { do: "math" }>, from: Cells): typeof w {
+  const rate = (t: Term): boolean => isCol(t) && !!from.column(t.col)?.look.percent, on = (t: Term, other: Term): Term => (!isCol(t) && !t.percent && rate(other) ? { ...t, percent: true } : t);
+  return w.op === "plus" || w.op === "minus" ? { ...w, a: on(w.a, w.b), b: on(w.b, w.a) } : w;
+}
 /** The digits filled in where the work leaves them open. */
-export const withDigits = (w: Work, from: Cells, rows: () => Iterable<number>): Work => (w.do === "math" && w.digits < 0 ? { ...w, digits: digitsFor(w, from, rows) } : w);
+export function withDigits(w: Work, from: Cells, rows: () => Iterable<number>): Work {
+  if (w.do !== "math" || w.digits >= 0) return w;
+  const said = asRate(w, from);
+  return { ...said, digits: digitsFor(said, from, rows) };
+}
 /** The column whose look and place in the file the results take after. */
 export function leadOf(w: Work, from: Cells): number {
   if (w.do !== "math") return usesOf(w)[0];

@@ -149,6 +149,7 @@ describe("display", () => {
 import { redactSecrets } from "../common/redact";
 describe("redactSecrets", () => {
   it("hides secret-looking keys at any depth and keeps the rest", () => {
+    expect(redactSecrets({ headers: { Authorization: "Bearer a", "Set-Cookie": "b", cookie: "c", Accept: "d" }, cookies: 3 })).toEqual({ headers: { Authorization: "[hidden]", "Set-Cookie": "[hidden]", cookie: "[hidden]", Accept: "d" }, cookies: 3 });
     const out = redactSecrets({ site: "a.com", password: "x", nested: { apiKey: "k", list: [{ token: "t", ok: 1 }] }, empty: { secret: "" } });
     expect(out).toEqual({ site: "a.com", password: "[hidden]", nested: { apiKey: "[hidden]", list: [{ token: "[hidden]", ok: 1 }] }, empty: { secret: "" } });
   });

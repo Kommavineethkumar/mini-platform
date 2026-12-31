@@ -33,6 +33,6 @@ function detailsOf(f: ReadonlyMap<string, string[]>): CiteDetails {
   const people = [["AU", "A1"], ["A2", "ED"], ["A3"]].map((tags) => tags.flatMap((t) => f.get(t) ?? []).filter(Boolean)).find((p) => p.length) ?? [];
   return parseCiteDetails({
     title: get("TI", "T1", ...(book ? ["BT"] : []), "CT"), authors: people, year: /\d{4}/.exec(get("PY", "Y1", "DA"))?.[0], publisher: (/^arxiv\b/i.test(journal) ? "" : journal) || get("PB"),
-    doi: get("DO", "M3").replace(/^.*?(?=10\.\d{4})/, "") || ids.doi, arxiv: arxivOf(/arxiv:\s*(\S+)/i.exec([journal, ...(f.get("M1") ?? []), get("AN")].join(" "))?.[1]) ?? ids.arxiv, url,
+    doi: [get("DO"), get("M3")].map((v) => /10\.\d{4}.*/.exec(v)?.[0]).find(Boolean) ?? ids.doi, arxiv: arxivOf(/arxiv:\s*(\S+)/i.exec([journal, ...(f.get("M1") ?? []), get("AN")].join(" "))?.[1]) ?? ids.arxiv, url,
   });
 }

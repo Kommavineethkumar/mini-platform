@@ -124,6 +124,14 @@ describe("changing a text", () => {
     expect([...document.querySelectorAll(".steps > *")].map((e) => e.textContent)).toEqual(["Replace “red” with “pink”", "UPPER CASE"]);
     expect(nameOf(document.activeElement as Element)).toBe("Change Replace “red” with “pink”");
   });
+  it("adds words to each line, and shows the first one while they are written", async () => {
+    await open({ text: "milk\n\nbread" });
+    await pick("Lines", "Add words to each line…"); expect(page()).toContain("Empty lines stay empty.");
+    await write("Behind", ","); expect(page()).toContain("The first line becomes: milk,"); await write("In front", "* "); await press("Add to each line");
+    expect(find<HTMLTextAreaElement>("Result").value).toBe("* milk,\n\n* bread,");
+    await press("Change Add “* ” in front and “,” behind"); expect(find<HTMLInputElement>("Behind").value).toBe(","); await write("Behind", ""); await press("Add to each line");
+    expect(find<HTMLTextAreaElement>("Result").value).toBe("* milk\n\n* bread");
+  });
   it("says how many lines a step took out", async () => {
     await open({ text: "b\na\nb" });
     await pick("Lines", "Sort A to Z"); expect(page()).toContain("3 lines"); expect(page()).not.toContain("fewer");

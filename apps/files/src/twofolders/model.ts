@@ -1,6 +1,7 @@
 // Two folders side by side: what differs between them, and what a plan to make them match does. Pure.
 import { contentHash, formatBytes } from "../core";
-import { joinPath } from "../policy";
+import { joinPath, parentPath } from "../policy";
+import { fold } from "../tidy/plan";
 
 export type Side = "left" | "right";
 export const other = (side: Side): Side => (side === "left" ? "right" : "left");
@@ -11,8 +12,10 @@ export type DiffState = "onlyLeft" | "onlyRight" | "newerLeft" | "newerRight" | 
 /** `time`: both changed at the same moment. `kind`: a file here, a folder there. `unread`: too much to read all of it. */
 export type DiffWhy = "time" | "kind" | "unread";
 export interface DiffItem {
-  /** From the compared folder on. */
+  /** From the compared folder on, as it is or would be named on the left. */
   path: string;
+  /** Only when the right side writes it another way, "photo.jpg" for "Photo.JPG". */
+  rightPath?: string;
   /** A folder is an item only when it is empty and the other side has none. */
   kind: "file" | "dir";
   state: DiffState;
@@ -33,28 +36,65 @@ export function newer(left: FileFacts, right: FileFacts): Pick<DiffItem, "state"
   return { state: left.mtime > right.mtime ? "newerLeft" : "newerRight" };
 }
 
+/** Where an item is, or would be, on one side: from the compared folder on. */
+export const pathOn = (item: Pick<DiffItem, "path" | "rightPath">, side: Side): string => side === "right" ? item.rightPath ?? item.path : item.path;
+
+/**
+ * The name each thing has on the other side. A disk may take names that differ only in capitals or in how an accent is written as one, so
+ * those are one thing here too, unless more than one could be meant. What the other side has not got would stand in the folder that is
+ * there, however that is written.
+ */
+function names(left: Looked, right: Looked): Record<Side, (path: string) => string> {
+  const inside = (look: Looked) => {
+    const by = new Map<string, string[]>();
+    for (const path of [...look.folders, ...look.files.keys()]) { const at = parentPath(path), name = path.slice(at ? at.length + 1 : 0), held = by.get(at); if (held) held.push(name); else by.set(at, [name]); }
+    return by;
+  };
+  const a = inside(left), b = inside(right), toRight = new Map([["", ""]]), toLeft = new Map([["", ""]]), todo: [string, string][] = [["", ""]];
+  const alone = (mine: readonly string[], theirs: ReadonlySet<string>) => {
+    const by = new Map<string, string | undefined>();
+    for (const name of mine) if (!theirs.has(name)) { const key = fold(name); by.set(key, by.has(key) ? undefined : name); }
+    return by;
+  };
+  for (let two = todo.pop(); two; two = todo.pop()) {
+    const [l, r] = two, here = a.get(l) ?? [], there = b.get(r) ?? [], theirs = new Set(there), odd = alone(here, theirs), oddThere = alone(there, new Set(here));
+    for (const name of here) {
+      const twin = theirs.has(name) ? name : odd.get(fold(name)) ? oddThere.get(fold(name)) : undefined;
+      if (twin === undefined) continue;
+      const pair: [string, string] = [joinPath(l, name), joinPath(r, twin)];
+      toRight.set(pair[0], pair[1]); toLeft.set(pair[1], pair[0]); todo.push(pair);
+    }
+  }
+  const by = (map: Map<string, string>) => function find(path: string): string { return map.get(path) ?? joinPath(find(parentPath(path)), path.slice(path.lastIndexOf("/") + 1)); };
+  return { left: by(toLeft), right: by(toRight) };
+}
+
 /** Everything on either side, once. `unsure`: the same size with another time, so only their bytes can tell. */
 export function pairUp(left: Looked, right: Looked): { items: DiffItem[]; unsure: DiffItem[] } {
-  const items: DiffItem[] = [], unsure: DiffItem[] = [];
-  // A file on one side and a folder on the other: said once, and what the folder holds is left out with it.
-  const clash = new Set([...left.files.keys()].filter((path) => right.folders.has(path)).concat([...right.files.keys()].filter((path) => left.folders.has(path))));
-  const inClash = (path: string) => { if (clash.size) for (let at = path; at; at = at.slice(0, Math.max(0, at.lastIndexOf("/")))) if (clash.has(at)) return true; return false; };
-  for (const path of clash) items.push({ path, kind: "file", state: "differs", why: "kind", left: left.files.get(path), right: right.files.get(path) });
+  const items: DiffItem[] = [], unsure: DiffItem[] = [], on = names(left, right);
+  const of = (path: string, rightPath: string) => ({ path, ...(rightPath === path ? {} : { rightPath }) });
+  // A file on one side and a folder on the other: said once, and what the folder holds is left out with it. By their names on the left.
+  const clash = new Set([...left.files.keys()].filter((path) => right.folders.has(on.right(path))).concat([...right.files.keys()].map(on.left).filter((path) => left.folders.has(path))));
+  const inClash = (path: string) => { if (clash.size) for (let at = path; at; at = parentPath(at)) if (clash.has(at)) return true; return false; };
+  for (const path of clash) items.push({ ...of(path, on.right(path)), kind: "file", state: "differs", why: "kind", left: left.files.get(path), right: right.files.get(on.right(path)) });
   for (const [path, a] of left.files) {
     if (inClash(path)) continue;
-    const b = right.files.get(path), item = { path, kind: "file" as const, left: a };
+    const to = on.right(path), b = right.files.get(to), item = { ...of(path, to), kind: "file" as const, left: a };
     if (!b) items.push({ ...item, state: "onlyLeft" });
     else if (a.size !== b.size) items.push({ ...item, right: b, ...newer(a, b) });
     else if (a.size === 0 || (a.mtime !== null && a.mtime === b.mtime)) items.push({ ...item, right: b, state: "same" });
     else unsure.push({ ...item, right: b, ...newer(a, b) });
   }
-  for (const [path, b] of right.files) if (!left.files.has(path) && !inClash(path)) items.push({ path, kind: "file", state: "onlyRight", right: b });
-  const empty = (here: Looked, there: Looked, state: DiffState) => {
+  for (const [to, b] of right.files) { const path = on.left(to); if (!left.files.has(path) && !inClash(path)) items.push({ ...of(path, to), kind: "file", state: "onlyRight", right: b }); }
+  const empty = (here: Looked, there: Looked, side: Side) => {
     const used = new Set<string>();
     for (const path of [...here.files.keys(), ...here.folders]) for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) used.add(path.slice(0, at));
-    for (const path of here.folders) if (!used.has(path) && !there.folders.has(path) && !inClash(path)) items.push({ path, kind: "dir", state });
+    for (const path of here.folders) {
+      const far = on[other(side)](path), at = side === "left" ? of(path, far) : of(far, path);
+      if (!used.has(path) && !there.folders.has(far) && !inClash(at.path)) items.push({ ...at, kind: "dir", state: side === "left" ? "onlyLeft" : "onlyRight" });
+    }
   };
-  empty(left, right, "onlyLeft"); empty(right, left, "onlyRight");
+  empty(left, right, "left"); empty(right, left, "right");
   return { items, unsure };
 }
 
@@ -135,7 +175,7 @@ export function stepsOf(items: readonly DiffItem[], plan: ReadonlyMap<string, Ch
   for (const item of items) {
     const choice = plan.get(item.path);
     if (!choice || choice === "leave") continue;
-    const at = { left: joinPath(left, item.path), right: joinPath(right, item.path) }, dir = item.kind === "dir";
+    const at = { left: joinPath(left, item.path), right: joinPath(right, pathOn(item, "right")) }, dir = item.kind === "dir";
     if (choice === "trash") {
       const side: Side = item.state === "onlyLeft" ? "left" : "right";
       steps.push({ kind: "trash", from: at[side], to: "", side, dir, size: item[side]?.size ?? 0, replaces: false, state: stateText(item[side]) });

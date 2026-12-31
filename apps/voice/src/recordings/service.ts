@@ -53,12 +53,16 @@ export interface ServiceDeps {
 
 /** After this many failures in a row the rest waits for Try again, so a service that is down is not asked for two hours. */
 const GIVE_UP = 2;
+/** The microphone says how loud it is many times a second. When it says nothing for this long, the computer slept, and nothing was recorded. */
+const ASLEEP_MS = 30_000;
 const FULL = "Your recordings fill the room Voice has for them. Delete one you no longer need, then go on.";
 
 export class RecordingService {
   state: RecState = IDLE;
   private mic: PartsRecording | null = null;
   private who = "";
+  /** How often Record was pressed. One that was finished while it was still looking what is kept, and pressed again since, goes no further. */
+  private begun = 0;
   private workspace: string | undefined;
   private info: Info | null = null;
   /** The bytes of the other recordings. */
@@ -66,6 +70,10 @@ export class RecordingService {
   private since = 0;
   private before = 0;
   private levels: { at: number; v: number }[] = [];
+  /** When the microphone was last heard of, and how long the computer slept: since the microphone opened, and in this part. */
+  private awake = 0;
+  private slept = 0;
+  private sleptInPart = 0;
   private stopFor: "stop" | Why = "stop";
   private idle: Promise<void> = Promise.resolve();
   private freed: () => void = () => {};
@@ -76,6 +84,8 @@ export class RecordingService {
   private writing = false;
   private failures = 0;
   private deleted = new Set<string>();
+  /** What went wrong with the end of the recording after Finish was pressed. */
+  private lost: Lost | null = null;
 
   constructor(private d: ServiceDeps) {}
 
@@ -111,8 +121,10 @@ export class RecordingService {
     if (who === null) { this.set({ ...IDLE, why: "store", problem: "Voice does not know yet whose recording this would be. Try again in a moment." }); return; }
     this.who = who; this.workspace = this.d.workspace();
     this.set({ ...IDLE, phase: "starting" });
+    const mine = ++this.begun;
     // In turn: the words of its first part may be on their way, and the list that is held from here on has to say that they came.
-    try { await this.inTurn(() => this.take(who, id)); } catch (e) { this.info = null; this.set({ ...IDLE, why: e instanceof Refused ? e.why : "store", problem: said(e) }); return; }
+    try { await this.inTurn(async () => { if (mine === this.begun) await this.take(who, id); }); } catch (e) { if (mine !== this.begun) return; this.info = null; this.set({ ...IDLE, why: e instanceof Refused ? e.why : "store", problem: said(e) }); return; }
+    if (mine !== this.begun) return;
     // Stopped, or the person began to talk to Mini, before it was known what to record into.
     const { phase } = this.state as RecState;
     if (phase !== "starting") { this.info = null; if (phase === "paused") this.set({ ...IDLE, why: this.state.why }); return; }
@@ -151,7 +163,8 @@ export class RecordingService {
     try {
       const mic = await this.d.mic({ deviceId: this.d.settings().inputDevice, partMs: PART_MS, maxMs: Math.max(1000, MAX_MS - this.before), onRaw: (v) => this.heard(v), onPart: (p) => this.part(p), onEnd: (why, e) => this.ended(why, e) });
       this.mic = mic;
-      this.since = this.d.now();
+      this.since = this.awake = this.d.now();
+      this.slept = this.sleptInPart = 0;
       if (this.levels.length) this.levels = [];
       // Asked to stop while the microphone was opening.
       if (this.stopFor !== "stop" || this.state.phase !== "starting") { mic.stop(); return; }
@@ -167,8 +180,15 @@ export class RecordingService {
     this.set({ ...IDLE, why, problem });
   }
 
+  /** The time without that in which the computer slept. */
+  private clock(): number {
+    const now = this.d.now(), gap = now - this.awake;
+    if (this.awake && gap > ASLEEP_MS) { this.slept += gap; this.sleptInPart += gap; }
+    this.awake = now;
+    return now - this.slept;
+  }
   private heard(v: number) {
-    const now = this.d.now();
+    const now = this.clock();
     this.levels.push({ at: now, v });
     if (this.state.phase !== "recording") return;
     this.state = { ...this.state, ms: this.before + now - this.since };
@@ -191,7 +211,11 @@ export class RecordingService {
     return out.map(levelDigit).join("");
   }
 
-  private part(p: PartClip) {
+  private part(clip: PartClip) {
+    this.clock();
+    // How long a part is goes by the clock on the wall. With a night in it, it would be longer than a recording may be, and not be read again.
+    const p = this.sleptInPart ? { ...clip, durationMs: Math.max(0, clip.durationMs - this.sleptInPart) } : clip;
+    this.sleptInPart = 0;
     const info = this.info, who = this.who, ws = this.workspace, size = Math.floor((p.audio.length * 3) / 4), levels = this.takeLevels(p.durationMs);
     // Nothing in it: a stop pressed right after a part went.
     if (!info || !p.audio || p.durationMs < 150) return;
@@ -207,6 +231,7 @@ export class RecordingService {
       } catch (e) {
         if (this.info !== info) return;
         info.parts = info.parts.filter((x) => x !== part);
+        if (this.state.phase === "saving") { this.lost = { why: "store", problem: `Mini could not keep ${info.parts.length ? "the end of this recording. What came before is kept." : "this recording."} ${said(e)}` }; return; }
         void this.halt("store", `Mini could not keep the last part, so the recording stopped: ${said(e)}`);
         return;
       }
@@ -221,10 +246,13 @@ export class RecordingService {
     this.before = this.info ? lengthOf(this.info.parts) : 0;
     const asked = this.stopFor;
     this.freed();
-    if (this.state.phase === "saving") return;
-    const by: Why = asked !== "stop" ? asked : why === "hidden" ? "hidden" : why === "max" ? "long" : why === "error" ? (isMicTaken(e) ? "taken" : "mic") : "";
+    if (this.state.phase === "saving") {
+      if (why === "error") this.lost = isMicTaken(e) ? { why: "taken", problem: "" } : { why: "mic", problem: `${said(e)}${this.info?.parts.length ? " What came before is kept." : ""}` };
+      return;
+    }
+    const by: Why = asked !== "stop" ? asked : why === "hidden" ? "hidden" : why === "max" ? "long" : why === "error" ? (isMicTaken(e) ? "taken" : "mic") : why === "lost" ? "mic" : "";
     // The person pressed "Mic in use" in the bar: that is Pause, as they may only want the microphone back.
-    const problem = why === "error" ? (isMicTaken(e) ? "" : said(e)) : "";
+    const problem = why === "error" ? (isMicTaken(e) ? "" : said(e)) : why === "lost" ? "It was unplugged or turned off. Connect it, or another one, then go on." : "";
     if (!this.info?.parts.length) { this.info = null; this.set({ ...IDLE, why: by || "mic", problem: problem || "Nothing was recorded." }); return; }
     this.set({ phase: "paused", ms: this.before, why: by, problem: this.state.problem || problem });
   }
@@ -247,14 +275,16 @@ export class RecordingService {
   private async stop(): Promise<void> {
     if (this.state.phase === "off" || this.state.phase === "saving") return;
     const wasLive = this.live;
+    this.lost = null;
     this.set({ phase: "saving" });
     if (wasLive) { this.mic?.stop(); await this.idle; }
     const info = this.info, who = this.who, ws = this.workspace;
     if (info?.parts.length) {
-      await this.inTurn(async () => { info.live = false; await this.d.kv.setMany({ [keyOf("info", who, info.id)]: info }, ws); }).catch(() => { /* the parts are kept; the next start of Mini closes it */ });
+      // Its turn comes after the last part's, which is out of the list again when it could not be kept.
+      await this.inTurn(async () => { if (!info.parts.length) return; info.live = false; await this.d.kv.setMany({ [keyOf("info", who, info.id)]: info }, ws); }).catch(() => { /* the parts are kept; the next start of Mini closes it */ });
       this.info = null;
-      this.set({ ...IDLE });
-    } else { this.info = null; this.set({ ...IDLE, why: "mic", problem: "Nothing was recorded. Check that the right microphone is selected, then try again." }); }
+      this.set({ ...IDLE, ...(this.lost as Lost | null) });
+    } else { this.info = null; this.set({ ...IDLE, ...(this.lost as Lost | null) ?? { why: "mic", problem: "Nothing was recorded. Check that the right microphone is selected, then try again." } }); }
   }
 
   private inTurn<T>(fn: () => Promise<T>): Promise<T> {
@@ -378,6 +408,7 @@ export class RecordingService {
     }
   }
 }
+interface Lost { why: Why; problem: string }
 class NoEngine extends Error {}
 /** Nothing is recorded, for a reason the person is told. */
 class Refused extends Error { constructor(readonly why: Why, message: string) { super(message); } }

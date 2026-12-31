@@ -22,8 +22,12 @@ export function odometerHint(at: number | null | undefined, amount: number | nul
   if (at === null || at === undefined || at === last) return showed;
   if (at < last) return `${showed}, which is more`;
   // Only from one full tank to the next is it known what was used (core.ts).
-  const before = book.fills.reduce<Book["fills"][number] | undefined>((most, f) => (!most || f.odometer > most.odometer ? f : most), undefined);
-  const each = before?.full && full && !missed && amount && at > before.odometer ? `, ${economyText((at - before.odometer) / amount, v)}` : "";
+  let from: number | undefined, used = amount ?? 0;
+  for (const f of [...book.fills].reverse().sort((a, b) => a.odometer - b.odometer)) {
+    if (f.missed) from = undefined;
+    if (f.full) { from = f.odometer; used = amount ?? 0; } else used += f.amount;
+  }
+  const each = from !== undefined && full && !missed && amount && at > from ? `, ${economyText((at - from) / used, v)}` : "";
   return `${distanceText(gone(at, last), v)} since last time${each}`;
 }
 

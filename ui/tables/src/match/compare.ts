@@ -35,6 +35,9 @@ export function differing(mine: Sheet, theirs: Sheet, shared: readonly Pair[]): 
   return (row, other) => { const out: number[] = []; for (let i = 0; i < like.length; i++) if (like[i]?.(row, other) === "different") out.push(i); return out; };
 }
 
+/** With more pairs than this to hold against each other, rows of one key go together as they stand. */
+const MOST_NEAR = 2_500;
+
 /** Rows by what they say: the first of each, the next one that says the same, and the rows that say nothing. */
 interface Index { head: Map<Said, number>; next: Int32Array; none: number[] }
 async function indexOf(rows: number, say: (row: number) => Said, work: Work, from: number, to: number): Promise<Index> {
@@ -67,15 +70,25 @@ export async function compareTables(mine: Sheet, theirs: Sheet, key: Pair | null
   const to = new Int32Array(mine.rows).fill(-1), taken = new Uint8Array(theirs.rows);
   let several = 0, empty = 0;
   const join = (row: number, other: number): void => { to[row] = other; taken[other] = 1; };
-  /** Rows that all have one key, or none: first the ones that read the same, then, if they may, one by one as they stand. */
+  /** Rows with one key that do not read the same: the two that say the most alike go together first, so of the lines of one order the
+   *  one that is gone is told as gone. Those that are equally alike, and very many of them, go one by one as they stand. */
+  const joinNear = (rows: readonly number[], others: readonly number[]): void => {
+    const near: { row: number; other: number; same: number }[] = [];
+    if (rows.length * others.length > 1 && rows.length * others.length <= MOST_NEAR) {
+      const there = others.map((r) => saysB.map((read) => read(r)));
+      for (const row of rows) { const here = saysA.map((read) => read(row)); for (const [i, other] of others.entries()) near.push({ row, other, same: here.filter((v, k) => v !== "" && v === there[i]?.[k]).length }); }
+      for (const p of near.sort((x, y) => y.same - x.same)) if (to[p.row] === -1 && !taken[p.other]) join(p.row, p.other);
+      return;
+    }
+    for (const [i, r] of rows.entries()) { const at = others[i]; if (at !== undefined) join(r, at); }
+  };
+  /** Rows that all have one key, or none: first the ones that read the same, then, if they may, the ones that come nearest. */
   const joinMany = (rows: readonly number[], others: readonly number[], rest: boolean): void => {
     const by = new Map<string, number[]>();
     for (const r of [...others].reverse()) { const s = wholeB(r), l = by.get(s); if (l) l.push(r); else by.set(s, [r]); }
     const left: number[] = [];
     for (const r of rows) { const at = by.get(wholeA(r))?.pop(); if (at === undefined) left.push(r); else join(r, at); }
-    if (!rest) return;
-    const free = others.filter((r) => !taken[r]);
-    for (const [i, r] of left.entries()) { const at = free[i]; if (at !== undefined) join(r, at); }
+    if (rest) joinNear(left, others.filter((r) => !taken[r]));
   };
   let done = 0;
   for (const [v, row] of a.head) {

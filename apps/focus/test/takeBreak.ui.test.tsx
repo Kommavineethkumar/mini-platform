@@ -53,6 +53,17 @@ it("still counts down on the screen when the break could not be kept", async () 
   expect(caption()).toBe("Break");
 });
 
+it("a break whose end passed while the computer slept is over as soon as the clock is looked at", async () => {
+  await mount(); await press("Start"); await go(5 * MIN); await press("Finish early");
+  host.state.failKeys = /focus\.break/;
+  await press("Take a 5 min break");
+  // Asleep: the clock goes on, a timeout does not.
+  vi.setSystemTime(Date.now() + 40 * MIN);
+  await act(async () => { host.tick(); }); await flush();
+  expect(caption()).toBe("Deep block");
+  expect(root.textContent).toContain("Break is over. Ready for the next block.");
+});
+
 it("stops saying take a breath a quarter of an hour after the block, also when Focus is opened hours later", async () => {
   await mount(); await press("Start"); await go(5 * MIN); await press("Finish early");
   expect(root.querySelector(".done")?.textContent).toContain("Take a breath.");

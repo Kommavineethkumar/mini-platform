@@ -1,7 +1,7 @@
 // Whole days: a trip, a day off, a deadline. An event from midnight to midnight is one, as in calendar files (ics.ts) and "Days until",
 // so nothing new is stored and an older Schedule reads it as it always did. Here is how one is told apart, said, moved by days, and
 // placed in the week's All day row. Several days in words are read in stretch.ts. Pure.
-import { LIMITS, addDays, daysBetween, startOfDay, type Occurrence, type ScheduleEvent, type Span } from "./model";
+import { LIMITS, addDays, atMinute, clock, daysBetween, minuteOfDay, rangeLabel, startOfDay, type Occurrence, type ScheduleEvent, type Span } from "./model";
 
 export const isWholeDays = (e: Span): boolean => e.end > e.start && e.start === startOfDay(e.start) && e.end === startOfDay(e.end);
 /** The last day it is on, as its midnight. */
@@ -18,6 +18,10 @@ export const movedDays = (e: ScheduleEvent, by: number): ScheduleEvent => (by ? 
 
 /** "All day", or "All day, Jan 5 – 9" when it is on several. For the screen: the worker, which reads this file too, has no `Intl`. */
 export const wholeSaid = (e: Span): string => (daysOf(e) === 1 ? "All day" : `All day, ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).formatRange(new Date(e.start), new Date(lastDayOf(e)))}`);
+
+/** "9 – 10 AM", or "9 AM – Sat, Jan 2, 10 AM" for one that goes on for a day or longer: with its hours alone it would read as an hour. For the screen. */
+export const fromTo = (e: Span, hour12: boolean): string => (e.end < atMinute(addDays(startOfDay(e.start), 1), minuteOfDay(e.start)) ? rangeLabel(e.start, e.end, hour12)
+  : `${clock(e.start, hour12)} – ${new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(e.end)}, ${clock(e.end, hour12)}`);
 
 /** Where the whole days fall among the days shown: from which to which column, and in which row, so that none covers another. */
 export interface Bar { o: Occurrence; from: number; to: number; row: number; /** It is on before the first day shown, or after the last. */ before: boolean; after: boolean }

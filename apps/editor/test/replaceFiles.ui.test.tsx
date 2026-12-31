@@ -127,6 +127,20 @@ it("an open file keeps its line endings on disk", async () => {
   expect(editor().state.doc.toString()).toBe("one stall\ntwo Stall\n");
 });
 
+it("Undo after a file with edits was saved keeps the line endings it has on disk", async () => {
+  await mount(); await open("a.txt");
+  await act(async () => { editor().dispatch({ changes: { from: 0, insert: "My edit. " } }); });
+  await find("stall"); await replace("booth");
+  await vi.waitFor(() => expect(main().textContent).toBe("Replace 4 in 3 files"));
+  expect(await go()).toContain("a.txt had unsaved edits");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(disk.get("a.txt")).toBe("My edit. one booth\r\ntwo booth\r\n"));
+  await vi.waitFor(() => expect(root.querySelector(".status .unsaved")).toBeNull());
+  await press(button("Undo"));
+  await vi.waitFor(() => expect(disk.get("a.txt")).toBe("My edit. one stall\r\ntwo Stall\r\n"));
+  expect(editor().state.doc.toString()).toBe("My edit. one stall\ntwo Stall\n");
+});
+
 it("Stop leaves the rest untouched, and a write that fails is said", async () => {
   let let_go = () => {};
   mocks.write.mockImplementationOnce(() => new Promise((_, no) => { let_go = () => no(new Error("disk full")); }));

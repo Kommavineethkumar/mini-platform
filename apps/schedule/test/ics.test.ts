@@ -1,7 +1,7 @@
 // Calendar files (.ics, RFC 5545): what Schedule writes, what it reads back, and what it says about the rest.
 import { describe, expect, it } from "vitest";
 import { ICS_LIMITS, foldLine, parseIcs, planImport, skippedSaid, toIcs, type IcsEvent, type IcsRead } from "../src/ics";
-import { expandEvents, type Person, type ScheduleEvent } from "../src/model";
+import { LIMITS, expandEvents, type Person, type ScheduleEvent } from "../src/model";
 
 const on = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const rico: Person = { id: "u1", name: "Rico" };
@@ -240,6 +240,19 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(out.events[1]?.value.link).toBeUndefined();
   });
 
+  it("keeps a meeting with more people than Schedule lists, with the first of them, and counts it as shortened", () => {
+    const people = Array.from({ length: LIMITS.attendees + 6 }, (_, i) => `ATTENDEE;CN=Person ${i}:mailto:p${i}@example.com`);
+    const out = read(calendar(...vevent("UID:a", "SUMMARY:All hands", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", ...people)));
+    expect(out.skipped).toEqual([]);
+    expect(out.shortened).toBe(1);
+    expect(out.events[0]?.value.attendees.map((p) => p.name)).toEqual(Array.from({ length: LIMITS.attendees }, (_, i) => `Person ${i}`));
+  });
+
+  it("does not cut a title in the middle of an emoji", () => {
+    const out = read(calendar(...vevent("UID:a", `SUMMARY:${"x".repeat(LIMITS.title - 1)}🎉 party`, "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z")));
+    expect(out.events[0]?.value.title).toBe("x".repeat(LIMITS.title - 1));
+  });
+
   it("refuses a file that is not a calendar, is empty, or is too large, without reading events from it", () => {
     expect(parseIcs("", { host: me })).toEqual({ problem: "This file is empty." });
     expect(parseIcs("  \r\n\r\n", { host: me })).toEqual({ problem: "This file is empty." });
@@ -254,6 +267,28 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     const out = read(["BEGIN:VCALENDAR", ...vevent("UID:a", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "SUMMARY:Whole"), "BEGIN:VEVENT", "UID:b", "SUMMARY:Cut off", "DTSTART:20240205T09"].join("\r\n"));
     expect(out.events.map((e) => e.value.title)).toEqual(["Whole"]);
     expect(out.skipped).toEqual([{ title: "Cut off", reason: "The file ends in the middle of it." }]);
+  });
+
+  it("keeps the events after one whose end is missing, and names that one", () => {
+    const times = ["DTSTART:20261231T090000Z", "DTEND:20261231T100000Z"];
+    const out = read(calendar("BEGIN:VEVENT", "UID:a", "SUMMARY:No end line", ...times, ...vevent("UID:b", "SUMMARY:Second", ...times), ...vevent("UID:c", "SUMMARY:Third", ...times)));
+    expect(out.events.map((e) => e.value.title)).toEqual(["Second", "Third"]);
+    expect(out.skipped).toEqual([{ title: "No end line", reason: "Part of it is missing in the file." }]);
+    // Only the end of its alarm: the event itself is whole.
+    const alarm = read(calendar("BEGIN:VEVENT", "UID:a", "SUMMARY:Alarm", ...times, "BEGIN:VALARM", "TRIGGER:-PT5M", "END:VEVENT", ...vevent("UID:b", "SUMMARY:Second", ...times)));
+    expect(alarm.events.map((e) => [e.value.title, e.remind?.times])).toEqual([["Alarm", [5]], ["Second", undefined]]);
+    expect(alarm.skipped).toEqual([]);
+  });
+
+  it("reads all of a folded line in a file that was saved with an empty line after every line", () => {
+    const out = read(calendar(...vevent("UID:a", "SUMMARY:A long title that\r\n  goes on", "DESCRIPTION:Bring the\r\n  keys", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z")).replace(/\r\n/g, "\r\r\n"));
+    expect(out.events[0]?.value).toMatchObject({ title: "A long title that goes on", notes: "Bring the keys" });
+  });
+
+  it("names an event on several weekdays that ends before the first of them", () => {
+    const out = read(calendar(...vevent("UID:a", "SUMMARY:Gym", "DTSTART:20261231T090000", "DTEND:20261231T100000", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU;UNTIL=20270102T090000")));
+    expect(out.events).toEqual([]);
+    expect(out.skipped).toEqual([{ title: "Gym", reason: "The repeat ends before the event starts." }]);
   });
 
   it("takes no more events from one file than its limit, and says how many it left", () => {
@@ -280,6 +315,18 @@ describe("what an import would add", () => {
     expect(third.add).toEqual([]);
     expect(third.same).toBe(2);
     expect(third.changed.map((e) => e.id)).toEqual(["single"]);
+  });
+
+  it("knows an event of its own file again, whichever way it is kept here", () => {
+    const kept: ScheduleEvent[] = [
+      event({ plan: on(2024, 2, 5, 9) }), event({ repeat: "none" }), event({ notes: "Where: Room 4\nBring the keys" }),
+      event({ repeat: "weekly", every: 1, skipped: ["2024-02-26", "2024-02-12"] }),
+    ];
+    for (const value of kept) expect(planImport(read(toIcs([{ id: "e", value }], { now: NOW })).events, () => value), JSON.stringify(value)).toEqual({ add: [], same: 1, changed: [] });
+    // Another place, or another day left out, is a difference.
+    for (const [a, b] of [[event({ where: "Room 4" }), event({ where: "Room 5" })], [event({ repeat: "weekly", skipped: ["2024-02-12"] }), event({ repeat: "weekly" })]] as const) {
+      expect(planImport([{ id: "e", value: a }], () => b).changed).toHaveLength(1);
+    }
   });
 
   it("reads an all-day repeating event that starts on the day the clocks go back", () => {

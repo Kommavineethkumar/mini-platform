@@ -62,6 +62,27 @@ describe("the weekly events of one on several weekdays", () => {
     expect(perWeekday({ ...base, repeat: "monthly" }, "24", 1)).toHaveLength(1);
   });
 
+  it("keeps its deleted dates when a new time makes one repeat of Monday to Friday", () => inZone("America/New_York", () => {
+    // At 10:30 PM it is on Tuesday to Saturday in Kolkata, and at 7:30 AM on the same days as here.
+    const late = { ...base, start: at(2, 5, 22, 30), end: at(2, 5, 23), zone: "Asia/Kolkata" }, days = keep(perWeekday(late, "12345", 1)).map((d, i) => (i === 2 ? { ...d, value: { ...d.value, skipped: ["2024-02-15"] } } : d));
+    const seen = (list: DayKept[]) => list.flatMap((d) => expandEvents([{ id: d.id, value: d.value, private: false, readOnly: false }], { start: at(2, 12, 0), end: at(2, 17, 0) })).map((o) => new Date(o.value.start).getDate()).sort((a, b) => a - b);
+    expect(seen(days)).toEqual([12, 13, 15, 16]);
+    const early = { ...asOne(days, late), start: at(2, 5, 7, 30), end: at(2, 5, 8) };
+    const all = applied(days, changeDays(days, early, "12345", 1, none));
+    expect(all.map((d) => d.value.repeat)).toEqual(["weekdays"]);
+    expect(seen(all)).toEqual([12, 13, 15, 16]);
+    const later = changeLater(days, "2024-02-13", { ...early, start: at(2, 12, 7, 30), end: at(2, 12, 8) }, "12345", 1, "0b8f7a52-2222-4222-8333-123456789abc").changes;
+    expect(seen(applied(days, later))).toEqual([12, 13, 15, 16]);
+  }));
+
+  it("stays on Monday to Friday here when those are other days where the event keeps its clock", () => inZone("America/New_York", () => {
+    // 10:30 PM on Friday in New York is Saturday in Auckland: every weekday there would be Sunday to Thursday here.
+    const late = { ...base, start: at(2, 9, 22, 30), end: at(2, 9, 23), zone: "Pacific/Auckland" };
+    const starts = perWeekday(late, "12345", 1).flatMap((value) => expandEvents([{ id: "e", value, private: false, readOnly: false }], { start: at(2, 1, 0), end: at(2, 17, 0) })).map((o) => new Date(o.value.start).getDate()).sort((a, b) => a - b);
+    expect(starts).toEqual([9, 12, 13, 14, 15, 16]);
+    expect(perWeekday({ ...late, start: at(2, 9, 1), end: at(2, 9, 2) }, "12345", 1)).toEqual([{ ...late, start: at(2, 9, 1), end: at(2, 9, 2), repeat: "weekdays" }]);
+  }));
+
   it("stays at the same clock time when clocks change, over midnight too", () => {
     for (const zone of ["America/New_York", "Europe/London", "Australia/Sydney", "Asia/Calcutta"]) inZone(zone, () => {
       const night = { ...base, start: at(2, 6, 23), end: at(2, 7, 1) };

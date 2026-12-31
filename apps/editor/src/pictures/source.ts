@@ -14,23 +14,25 @@ export function useFilePicture(path: string, stamp: number, dark: boolean): Sour
   const [got, setGot] = useState<Source & { path?: string }>({ kind: "waiting" }), [turn, setTurn] = useState(0), seen = useRef(""), held = useRef("");
   useEffect(() => {
     let gone = false;
+    // What was read last is off the screen then, so the next look reads the file again also when it did not change.
+    const fail = (why: string, may = false) => { seen.current = ""; setGot({ kind: "failed", why, ...(may ? { may } : {}), path }); };
     const look = async (force: boolean) => {
       try {
         const st = await fsx.stat(path);
         if (gone) return;
-        if (st.exists === false || st.kind !== "file") { seen.current = ""; setGot({ kind: "failed", why: "It is no longer in this folder.", may: true, path }); return; }
-        if (st.size > MAX_BYTES) { setGot({ kind: "failed", why: `It is ${sizeName(st.size)}. The Editor shows pictures up to 10 MB.`, path }); return; }
+        if (st.exists === false || st.kind !== "file") { fail("It is no longer in this folder.", true); return; }
+        if (st.size > MAX_BYTES) { fail(`It is ${sizeName(st.size)}. The Editor shows pictures up to 10 MB.`); return; }
         const is = `${path}\n${st.mtime}:${st.size}:${dark}`;
         if (!force && is === seen.current) return;
         const bytes = decode(await fsx.readBytes(path));
         if (gone) return;
-        if (!bytes.length) { setGot({ kind: "failed", why: "The file is empty.", may: true, path }); return; }
+        if (!bytes.length) { fail("The file is empty.", true); return; }
         seen.current = is;
         const svg = isSvg(path) ? new TextDecoder().decode(bytes) : null, url = URL.createObjectURL(new Blob([svg === null ? bytes : drawable(svg, dark)], { type: pictureType(path) ?? "" })), box = svg === null ? undefined : svgBox(svg);
         if (held.current) URL.revokeObjectURL(held.current);
         held.current = url;
         setGot({ kind: "ready", path, now: { url, bytes: bytes.length, grows: svg !== null, ...(box ? { box } : {}) } });
-      } catch (e) { if (!gone) setGot({ kind: "failed", why: explain(e), may: true, path }); }
+      } catch (e) { if (!gone) fail(explain(e), true); }
     };
     void look(true);
     const back = () => { if (document.visibilityState === "visible") void look(false); };

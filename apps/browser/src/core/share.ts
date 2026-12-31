@@ -119,8 +119,11 @@ const REASON_TEXT: Record<ExcludeReason, string> = {
 const SECRET_PARAM = /^(access[_-]?token|id[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|key|secret|client[_-]?secret|password|passwd|pwd|auth|session|sessionid|sid|sig|signature|code)$/i;
 const SECRET_TEXT: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\bAKIA[0-9A-Z]{16}\b/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bAIza[A-Za-z0-9_-]{30,}/,
   /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
+  /\b(?:github_pat_|glpat-|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}/,
+  /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]+:[^\s@/]+@/i,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
   /\bsk-[A-Za-z0-9_-]{20,}/,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,

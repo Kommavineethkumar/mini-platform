@@ -106,9 +106,20 @@ function ButtonIcon({ name, size }: { name: string; size: number }) {
   return <Icon name={name} size={size} svgRef={ref} />;
 }
 
-/** Raw SVG markup (e.g. a package's icon.svg) rendered at a size, forced to currentColor strokes. */
+/** SVG markup written in Mini's own source, put into the page at a size. It is markup here, so never for one that came from elsewhere: `SvgPicture`. */
 export function SvgIcon({ svg, size = 16 }: { svg: string; size?: number }) {
   return <span aria-hidden="true" style={{ width: size, height: size, display: "inline-flex", flex: "none" }} dangerouslySetInnerHTML={{ __html: svg.replace("<svg", `<svg width="${size}" height="${size}"`) }} />;
+}
+
+/**
+ * An SVG that came from elsewhere (an app's icon.svg from a listing), drawn as a picture and never as markup, so nothing in it can run
+ * in this page. One drawn in the text colour (`currentColor`) is a mask, since a picture does not know the colour around it.
+ */
+function SvgPicture({ svg, size }: { svg: string; size: number }) {
+  const src = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`, flex = "none";
+  if (!/currentColor/i.test(svg)) return <img alt="" src={src} width={size} height={size} draggable={false} style={{ flex }} />;
+  const mask = `url("${src}") center / contain no-repeat`;
+  return <span aria-hidden="true" data-kind="mask" style={{ width: size, height: size, flex, background: "currentColor", mask, WebkitMask: mask }} />;
 }
 
 type BtnKind = "" | "primary" | "ghost" | "danger";
@@ -580,7 +591,7 @@ export function Tile<N extends string>({ icon, size = 28, color, bg, radius, svg
   // color, bg and radius are the caller's choice and inline only when given; otherwise the class (and the look) draws the tile.
   return (
     <span class="mini-tile" data-tone={tone} style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, color }}>
-      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={(icon ?? "box") as string} size={Math.round(size * 0.52)} />}
+      {svg ? <SvgPicture svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={(icon ?? "box") as string} size={Math.round(size * 0.52)} />}
     </span>
   );
 }
@@ -1675,10 +1686,11 @@ export const pastDay = (ms: number, now: number): string => {
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 45) return "Just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 172800) return "Yesterday";
-  return pastDay(ms, now);
+  const min = Math.round(s / 60), h = Math.round(s / 3600), n = new Date(now);
+  if (min < 60) return `${min} min ago`;
+  if (h < 24) return `${h} h ago`;
+  // The calendar day before today, as `wgAgo` has it: Monday evening is no yesterday on Wednesday morning.
+  return new Date(ms).toDateString() === new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).toDateString() ? "Yesterday" : pastDay(ms, now);
 }
 /** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
 export function agoInline(ms: number, now = Date.now()): string {

@@ -44,6 +44,14 @@ const WEIGHTS: Record<string, WeightUnit> = { kg: "kg", kgs: "kg", kilograms: "k
 const DISTANCES: Record<string, AnyDistance> = { km: "km", kilometers: "km", kilometres: "km", mi: "mi", miles: "mi", m: "m", meters: "m", metres: "m" };
 const unitIn = <T>(units: Record<string, T>, word: string): T | undefined => { const key = word.trim().toLowerCase(); return Object.hasOwn(units, key) ? units[key] : undefined; };
 
+/** "60 kg" or "3.1 mi" in one cell, as people type it: the number, and the unit where it is one. */
+function withUnit<T>(cell: string, units: Record<string, T>): { text: string; unit?: T } {
+  const m = /^(.*\d)\s*([a-z]+)\.?$/i.exec(cell.slice(0, 40)), unit = unitIn(units, m?.[2] ?? "");
+  return m && unit ? { text: m[1] ?? "", unit } : { text: cell };
+}
+/** Nothing was lifted, in the words of a table made by hand. */
+const NO_WEIGHT = /^(?:bw|body ?weight|none|n\/a|[-–—])$/i;
+
 /** "2026-12-03 18:05:10", "3 Dec 2026, 6:05 PM" */
 function minutesIn(cell: string): number | null {
   const m = /(?:^|[T\s,])(\d{1,2}):(\d\d)(?::\d\d)?\s*([ap]m)?/i.exec(cell.slice(0, 60));
@@ -89,19 +97,20 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
 
     const given: Record<string, unknown> = {};
     let odd = false;
-    const number = (c: Column): number => { const t = cell(row, c); if (!t) return 0; const n = c === "weight" ? readWeight(t) : readNumber(t); if (n === null) odd = true; return n ?? 0; };
+    const lifted = withUnit(NO_WEIGHT.test(cell(row, "weight")) ? "" : cell(row, "weight"), WEIGHTS), went = withUnit(cell(row, "distance"), DISTANCES);
+    const number = (c: Column): number => { const t = c === "weight" ? lifted.text : c === "distance" ? went.text : cell(row, c); if (!t) return 0; const n = c === "weight" ? readWeight(t) : readNumber(t); if (n === null) odd = true; return n ?? 0; };
     const weight = number("weight"), reps = number("reps"), distance = number("distance");
     const inTable = cell(row, "seconds") ? number("seconds") : cell(row, "time") ? readTime(cell(row, "time"), 1) ?? Number.NaN : 0;
     if (odd || Number.isNaN(inTable)) { drop("numbers"); continue; }
     // Other apps write 0 where nothing was lifted; here it is a 0 that was typed.
     if (weight || (own && cell(row, "weight"))) {
-      const unit = weightHead ?? unitIn(WEIGHTS, cell(row, "weightUnit"));
+      const unit = lifted.unit ?? weightHead ?? unitIn(WEIGHTS, cell(row, "weightUnit"));
       if (!unit) out.asksWeight = true;
       Object.assign(given, { weight, weightUnit: unit ?? weightUnit });
     }
     if (reps) given.reps = Math.round(reps);
     if (distance) {
-      const unit = distanceHead ?? unitIn(DISTANCES, cell(row, "distanceUnit"));
+      const unit = went.unit ?? distanceHead ?? unitIn(DISTANCES, cell(row, "distanceUnit"));
       if (!unit) out.asksDistance = true;
       Object.assign(given, { distance, distanceUnit: unit ?? distanceUnit });
     }

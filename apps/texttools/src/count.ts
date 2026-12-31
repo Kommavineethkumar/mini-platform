@@ -1,6 +1,9 @@
 // Words, characters, sentences and the time it takes to read a text, in any script.
 export interface Counts { words: number; characters: number; sentences: number; lines: number; /** Whole minutes; 0 for less than one. */ minutes: number; longest: string[] }
 
+/** Every kind of line end as one: Windows', old Macs', and the ones that a PDF, a slide or a chat puts there, which look the same. */
+export const oneEnding = (t: string): string => t.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, "\n");
+
 const WORDS_A_MINUTE = 230, LONGEST = 5;
 /** Scripts that write words without spaces: only a dictionary can tell the words apart. */
 const NO_SPACES = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
@@ -47,13 +50,18 @@ export function sentencesOf(text: string): number {
   return n;
 }
 
+/** How long a word looks: an accent or a vowel sign that is written behind its letter makes it no longer. */
+const sizeOf = (w: string): number => { let n = 0; for (const _ of w.replace(/[\p{M}\p{Join_Control}]/gu, "")) n += 1; return n; };
+/** The characters without spaces and line breaks, as many forms count them. */
+export const notSpaces = (text: string, characters: number): number => characters - (oneEnding(text).match(/\s/g)?.length ?? 0);
+
 export function count(raw: string): Counts {
-  const text = raw.replace(/\r\n?/g, "\n"), words = wordsOf(text), long = new Map<string, { word: string; size: number }>();
+  const text = oneEnding(raw), words = wordsOf(text), long = new Map<string, { word: string; size: number }>();
   // An address is one long run of letters, but no word.
   for (const w of text.includes("://") ? wordsOf(text.replace(/\S+:\/\/\S+/g, " ")) : words) {
     if (/^[\p{N}.,:-]+$/u.test(w)) continue;
-    const key = w.toLowerCase();
-    if (!long.has(key)) long.set(key, { word: w, size: w.length });
+    const key = w.normalize("NFC").toLowerCase();
+    if (!long.has(key)) long.set(key, { word: w, size: sizeOf(w) });
   }
   const longest = [...long.values()].sort((a, b) => b.size - a.size).slice(0, LONGEST).map((x) => x.word);
   return { words: words.length, characters: charactersOf(text), sentences: sentencesOf(text), lines: text ? text.split("\n").length : 0, minutes: Math.round(words.length / WORDS_A_MINUTE), longest };
@@ -64,7 +72,7 @@ export const num = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d)
 export const counted = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
 /** The lines of a result, and how many more or fewer they are than in the text: "3 lines, 2 fewer". */
 export function linesLeft(text: string, result: string): string {
-  const n = result.split("\n").length, more = n - text.split(/\r\n?|\n/).length;
+  const n = result.split("\n").length, more = n - oneEnding(text).split("\n").length;
   return `${counted(n, "line")}${more ? `, ${num(Math.abs(more))} ${more > 0 ? "more" : "fewer"}` : ""}`;
 }
 export const readingTime = (c: Counts): string => (!c.words ? "nothing to read" : c.minutes < 1 ? "under a minute to read" : `about ${c.minutes < 90 ? counted(c.minutes, "minute") : counted(Math.round(c.minutes / 60), "hour")} to read`);

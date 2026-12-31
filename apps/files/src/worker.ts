@@ -23,8 +23,9 @@ import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { folderFor, nameFor } from "./moveTo";
-import { tidyActions, type TidyActions } from "./tidyActions";
+import { isKept as isTidyKept, type Kept as TidyKept, movedTidy, TIDY_PREFIX, tidyActions, type TidyActions } from "./tidyActions";
 import { rulesActions, type RulesActions } from "./rules/engine";
+import { movedRun, readRun, RUN_PREFIX } from "./rules/model";
 import { inside, keeper, originStore } from "./story/origins";
 import { collectionActions, type CollectionActions } from "./collections/actions";
 import { followCollection, followCollections } from "./collections/follow";
@@ -35,7 +36,7 @@ import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { type TwoFoldersActions, twoFoldersActions } from "./twofolders/actions";
 import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
-import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
+import { type Kept as ManyKept, MANY_PREFIX, pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
 export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & RulesActions & HistoryActions & TwoFoldersActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
@@ -274,8 +275,26 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-const retrack = async (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
-  !(await Promise.all([retrackAll(ctx, inside(from, to), to), followMark(ctx, from, to), followCollection(ctx, from, to)])).includes(false);
+const retrack = async (ctx: WorkerCtx, from: string, to: string, kind?: string): Promise<boolean> =>
+  !(await Promise.all([retrackAll(ctx, inside(from, to), to), followMark(ctx, from, to), followCollection(ctx, from, to), ...(kind === "dir" ? [retrackLists(ctx, inside(from, to))] : [])])).includes(false);
+
+/** A folder moved: what a tidy, a call that wrote many files and the folder rules did in it can still be undone, by the lists they kept. */
+async function retrackLists(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
+  try {
+    const follow = async <T>(prefix: string, next: (row: T) => unknown) => {
+      for (const key of await kv.keys(ctx, prefix)) {
+        const row = await kv.get<T>(ctx, key), now = row ? next(row) : undefined;
+        if (now) await kv.set(ctx, key, now);
+      }
+    };
+    await Promise.all([
+      follow(TIDY_PREFIX, (row: TidyKept | null) => isTidyKept(row) && movedTidy(row, moved)),
+      follow(MANY_PREFIX, (row: Partial<ManyKept>) => typeof row.folder === "string" && Array.isArray(row.made) && moved(row.folder) !== row.folder && { ...row, folder: moved(row.folder), made: row.made.map(moved) }),
+      follow(RUN_PREFIX, (row: unknown) => { const run = readRun(row); return run && movedRun(run, moved); }),
+    ]);
+    return true;
+  } catch { return false; }
+}
 
 /** Where files came from (Labs: story/). */
 const origins = originStore(kv);
@@ -314,7 +333,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     writes.push(...await handle.moved(ctx, moved));
     writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)
     if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
-      writes.push(kv.set(ctx, BOOKMARK_KEY, (bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p)));
+      // A bookmark left by something that had the new name before is the same one now: listed once.
+      writes.push(kv.set(ctx, BOOKMARK_KEY, [...new Set((bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p))]));
     }
     // The order of the bookmarks, and the files among them (start/).
     const pins = await kv.get<{ items?: unknown }>(ctx, PINS_KEY), ordered = readPins(pins);
@@ -326,7 +346,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     const days = movedDays(await kv.get<unknown>(ctx, DAYS_KEY), moved);
     if (days) writes.push(kv.set(ctx, DAYS_KEY, days));
     if (recent?.some((r) => moved(r.path) !== r.path)) {
-      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+      const onto = new Set(recent.filter((r) => moved(r.path) !== r.path).map((r) => moved(r.path)));
+      writes.push(kv.set(ctx, RECENT_KEY, recent.filter((r) => moved(r.path) !== r.path || !onto.has(r.path)).map((r) => ({ ...r, path: moved(r.path) }))));
     }
     for (const row of rows) {
       if (moved(row.path) !== row.path) {
@@ -339,6 +360,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
   }
 }
 
+/** One name to a Mac's or Windows' own disk: only capitals, or the way an accent is written, differ. */
+const sameName = (a: string, b: string): boolean => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
 /** A copy's name with words added: "Plan.md" and "2026-12-24" give "Plan 2026-12-24.md". */
 function nameWith(name: string, add: unknown, kind: string): string {
@@ -785,8 +808,8 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     if (to === from) return { path: to, from };
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
-    // A case-only rename ("a.txt" -> "A.txt") stats as "existing" on a case-insensitive disk, so ask the folder listing for the exact name.
-    const caseOnly = to.toLowerCase() === from.toLowerCase();
+    // A rename of only capitals ("a.txt" -> "A.txt"), or of how an accent is written, stats as "existing" on a disk that takes both for one name, so ask the folder listing for the exact name.
+    const caseOnly = sameName(name, leafOf(from));
     const taken = caseOnly ? (await listWire(ctx, parentPath(from))).some((e) => e.name === name) : (await stat(ctx, to)).exists;
     if (taken) throw Object.assign(new Error(`"${name}" already exists in this folder.`), { code: "conflict" });
     if (caseOnly) {
@@ -808,7 +831,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }
     // The disk rename is already confirmed, even if updating Files' saved references fails independently.
-    const tracked = await retrack(ctx, from, to);
+    const tracked = await retrack(ctx, from, to, source.kind);
     if (source.kind === "file") await origins.renamed(ctx, from, to);
     if (!tracked) return { path: to, from, trackingIncomplete: true };
     const undo = undoRename(from, to);
@@ -958,7 +981,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped, ...(state ? { undo: undoCopy(to, state) } : {}) };
   },
 
-  async "files.move.v1"(input, ctx) {
+  async "files.move.v1"(input, ctx): Promise<FilesActions["files.move.v1"]["output"]> {
     const from = requireItemPath(input?.path, "The workspace folder itself cannot be moved.");
     const source = input.name || input.makeFolder === true ? await stat(ctx, from) : undefined;
     if (source && !source.exists) throw coded("not_found", `${from} no longer exists.`);
@@ -968,10 +991,15 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     if (asked === from || asked.startsWith(`${from}/`)) throw coded("invalid_input", "A folder cannot be moved into itself.");
     const folder = input.makeFolder === true ? await folderFor(ctx, asked, { list: listWire, hostPath }) : await requireFolder(ctx, asked);
     if (folder === parentPath(from) && name === had) throw coded("invalid_input", `“${had}” is already in that folder.`);
+    if (folder === parentPath(from) && sameName(name, had)) {
+      // Only its capitals change: its own name is not in its way, so it is a rename, which knows how a disk takes that.
+      const { path, undo, trackingIncomplete } = await files["files.rename.v1"]({ path: from, name }, ctx);
+      return { path, from, text: `Renamed “${had}” to “${name}”.`, ...(trackingIncomplete ? { trackingIncomplete } : {}), ...(undo ? { undo } : {}) };
+    }
     const kind = (source ?? await stat(ctx, from)), to = kind.exists ? await renameToFreeName(ctx, from, folder, name, kind.kind ?? "file") : undefined;
     if (to === undefined) throw coded("not_found", `${from} no longer exists.`);
     const text = `Moved “${had}” to ${folder || "the workspace folder"}${leafOf(to) === had ? "" : ` as “${leafOf(to)}”`}.`;
-    const tracked = await retrack(ctx, from, to);
+    const tracked = await retrack(ctx, from, to, kind.kind);
     if (kind.kind === "file") await origins.renamed(ctx, from, to);
     if (!tracked) return { path: to, from, text, trackingIncomplete: true };
     const undo = name === had ? undoMove(from, to) : undoNamedMove(from, to);

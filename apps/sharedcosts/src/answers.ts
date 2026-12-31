@@ -4,8 +4,8 @@ import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { currencyOf } from "@mini/types/currencies";
 import { budgetOf, monthFor } from "./budget";
 import { budgetFigures, type BudgetOut, budgetSpent } from "./budgetWords";
-import { dayInWords, dayName, dayOf } from "./days";
-import { balancesOf, byMonthOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, type Sums, tally, worthOf } from "./group";
+import { dayInWords, dayName, dayOf, monthOf } from "./days";
+import { balancesOf, budgetFor, byMonthOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, type Sums, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";
 import { comingUp } from "./monthly";
 import { type Move, settle } from "./split";
@@ -62,7 +62,7 @@ const settleOut = (g: Group): { settleBy?: string } => { const day = settleDay(g
 const now = (): string => dayOf(new Date());
 function budgetOut(g: Group, { total, byMonth }: Pick<Sums, "total" | "byMonth">, today: string): { budget?: BudgetOut } {
   const b = budgetOf(g), month = b ? monthFor(b, today) : undefined;
-  return b ? { budget: budgetFigures(b, g.people.length, month ? byMonth?.find(([m]) => m === month)?.[1] ?? 0 : total, month, g.currency, today, sayIn(g.currency)) } : {};
+  return b ? { budget: budgetFigures(b, budgetFor(g.people, month === monthOf(today)), month ? byMonth?.find(([m]) => m === month)?.[1] ?? 0 : total, month, g.currency, today, sayIn(g.currency)) } : {};
 }
 /** In a shared group nobody is "you" until the person said who they are in it. */
 const knowsMe = (g: Group): boolean => g.people.some((p) => p.me);

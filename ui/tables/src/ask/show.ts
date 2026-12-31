@@ -13,10 +13,10 @@ const CURRENCY = /\p{Sc}|\b[A-Z]{3}\b|^\s?(kr|zł|Rs\.?|lei|Ft|Kč)\s?$/u;
 export const isMoney = (c: Column): boolean => c.kind === "number" && !c.look.percent && (!!c.look.prefix.trim() || CURRENCY.test(c.look.suffix));
 
 const formats = new Map<string, Intl.NumberFormat>();
-const format = (least: number, most: number, grouped: boolean): Intl.NumberFormat => {
-  const name = `${least}/${most}/${grouped}`;
+const format = (least: number, most: number, grouped: boolean, lakh = false): Intl.NumberFormat => {
+  const name = `${least}/${most}/${grouped}/${lakh}`;
   let f = formats.get(name);
-  if (!f) { f = new Intl.NumberFormat("en-US", { minimumFractionDigits: least, maximumFractionDigits: most, useGrouping: grouped }); formats.set(name, f); }
+  if (!f) { f = new Intl.NumberFormat(lakh ? "en-IN" : "en-US", { minimumFractionDigits: least, maximumFractionDigits: most, useGrouping: grouped }); formats.set(name, f); }
   return f;
 };
 
@@ -25,19 +25,20 @@ export const showCount = (n: number): string => format(0, 0, true).format(n);
 
 /** A number of a column's own kind. An average may need more digits than any one cell. */
 export function showNumber(column: Column, value: number, average = false): string {
-  const { prefix, suffix, decimals, usual = 0, percent } = column.look;
+  const { prefix, suffix, decimals, usual = 0, percent, lakh } = column.look;
   const most = Math.min(Math.max(average ? Math.max(decimals, 2) : decimals, 0), 20);
   // "$12.5" is not how anyone writes an average price of whole dollars.
   const least = !isMoney(column) ? Math.min(usual, most) : average && !Number.isInteger(value) ? most : Math.min(decimals, most);
   // Years, ids and codes are never written "2,026".
-  const text = format(least, most, column.adds || percent).format(Math.abs(value));
+  const text = format(least, most, column.adds || percent, lakh).format(Math.abs(value));
   return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}${prefix}${text}${suffix}`;
 }
 
 /** A round number standing at the edge of a range, without the cents it does not have. */
 export function showEdge(column: Column, value: number): string {
   const digits = Number.isInteger(value) ? 0 : isMoney(column) ? Math.max(column.look.decimals, 1) : 0;
-  const text = format(digits, 6, column.adds || column.look.percent).format(Math.abs(value));
+  // Of 0.0000002 six digits leave nothing, and then every range is "0 to 0".
+  const text = format(digits, Number(value.toFixed(6)) === value ? 6 : 20, column.adds || column.look.percent, column.look.lakh).format(Math.abs(value));
   return `${value < 0 ? "−" : ""}${column.look.prefix}${text}${column.look.suffix}`;
 }
 

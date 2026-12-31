@@ -8,6 +8,8 @@ type Cell = (...names: string[]) => string;
 interface Tool {
   name: string;
   has: readonly string[];
+  /** The column with the day, where it is not called that. */
+  date?: string;
   signs: RawFile["signs"];
   dayFirst?: boolean;
   amount: readonly string[];
@@ -28,6 +30,8 @@ const START = /^(?:starting|opening|initial) balance$/i;
 const yes = (t: string): boolean => /^(?:true|yes|1)$/i.test(t);
 
 const TOOLS: readonly Tool[] = [
+  // What was paid in a year, saved in Invoices: money that came in, with its tax. What was given back to a client went out again.
+  { name: "Invoices", has: ["paidon", "number", "client", "currency", "beforetax", "total"], date: "paidon", signs: "way", amount: ["total"], what: ["client", "number"], note: ["number"], category: [], currency: ["currency"], way: (c) => (/^\s*[-−(]/.test(c("total")) ? "outflow" : "inflow") },
   // Money that comes in for a category is a refund in YNAB. Income has a group of its own.
   { name: "YNAB", has: ["payee", "outflow", "inflow"], signs: "split", amount: ["outflow"], into: ["inflow"], what: ["payee", "memo"], note: ["memo"], category: ["subcategory", "category"], wider: ["categorygroup", "mastercategory"],
     skip: (c) => (/^transfer\s*:/i.test(c("payee")) ? "move" : START.test(c("payee")) ? "start" : undefined), refund: (c) => !!c("subcategory", "category") && !/^(?:inflow|income)\b/i.test(c("categorygroup", "mastercategory")) },
@@ -59,7 +63,7 @@ export function readTool(lines: readonly { line: number; cells: string[] }[]): R
   // The names are on the first line. A few are looked at, for a file a spreadsheet put a title on.
   for (const [i, l] of lines.slice(0, 5).entries()) {
     keys = l.cells.map(columnKey);
-    tool = TOOLS.find((t) => t.has.every((k) => keys.includes(k)) && keys.includes("date"));
+    tool = TOOLS.find((t) => t.has.every((k) => keys.includes(k)) && keys.includes(t.date ?? "date"));
     if (tool) { at = i; break; }
   }
   if (!tool) return null;
@@ -70,9 +74,19 @@ export function readTool(lines: readonly { line: number; cells: string[] }[]): R
     const what = cell(...t.what), note = t.note ? cell(...t.note) : "", category = cell(...t.category), wider = t.wider ? cell(...t.wider) : "", way = t.way ? wayIn(t.way(cell)) : undefined;
     const skip = t.skip?.(cell) ?? (way === "move" ? "move" : t.way && !way ? "kind" : undefined);
     return {
-      line, date: cell("date"), amount: cell(...t.amount), ...(t.into ? { into: cell(...t.into) } : {}), ...(way && way !== "move" ? { way } : {}), what, ...(note && note !== what ? { note } : {}),
+      line, date: cell(t.date ?? "date"), amount: cell(...t.amount), ...(t.into ? { into: cell(...t.into) } : {}), ...(way && way !== "move" ? { way } : {}), what, ...(note && note !== what ? { note } : {}),
       ...(NO_CATEGORY.test(category) ? {} : { category, ...(wider ? { wider } : {}) }), currency: t.currency ? cell(...t.currency) : "", skip, ...(t.refund?.(cell) ? { refund: true } : {}),
     };
   });
   return { rows, from: t.name, theirs: true, signs: t.signs, ...(t.dayFirst === undefined ? {} : { dayFirst: t.dayFirst }) };
+}
+
+/** Files of Mini's own apps that look like payments and are none, and what to do instead. */
+const NOT_THESE: readonly { has: readonly string[]; help: string }[] = [
+  { has: ["date", "number", "client", "currency", "beforetax", "total"], help: "This file lists invoices by their date, paid or not. In Invoices, open Total for a year, choose By payment date and save that file. It can be imported here as money that came in." },
+  { has: ["date", "kind", "what", "paidby", "for", "amount", "currency"], help: "This file has what everyone in a group paid, not your part of it. Shared costs can write your part here itself: open the group there, then More, then My shares in Spending." },
+];
+export function notThese(lines: readonly { cells: string[] }[]): string | undefined {
+  const keys = lines.slice(0, 1).flatMap((l) => l.cells.map(columnKey));
+  return NOT_THESE.find((t) => t.has.every((k) => keys.includes(k)))?.help;
 }

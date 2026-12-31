@@ -161,6 +161,12 @@ export class Draft {
   /** `w` stands where the workout with its id stood, perhaps on another day. */
   replace(was: Workout, w: Workout): void { this.take(was); this.put(w); }
 
+  /** Whether a workout, a plan or the workout under way has this exercise. */
+  uses(ex: string): boolean {
+    return Object.entries(this.used).some(([m, days]) => !this.months.has(m) && !!days[ex]) || [...this.months.values()].flat().some((w) => w.items.some((i) => i.ex === ex))
+      || this.plans.some((p) => p.items.some((i) => i.ex === ex)) || !!this.current?.items.some((i) => i.ex === ex);
+  }
+
   exercise(id: string): Exercise | undefined { return this.exercises.find((e) => e.id === id); }
   addExercise(e: Exercise): void {
     if (this.exercises.length >= EXERCISES_MAX) throw refuse(`There can be up to ${EXERCISES_MAX} exercises. Delete one you do not use.`, "conflict");

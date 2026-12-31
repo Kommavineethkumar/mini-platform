@@ -131,3 +131,26 @@ describe("the model", () => {
     expect(m.activeSet()?.values.map((v) => [v.name, v.value])).toEqual([["base", "https://mine.test"], ["page", "2"]]);
   });
 });
+
+describe("a save that failed", () => {
+  it("is made by Try again, with everything as it is by then, and the banner goes only when all of it is kept", async () => {
+    const { m, host } = await start(), cap = host.cap;
+    const id = m.add((m.fromText("https://a.test/x") as { req: Parameters<Tests["add"]>[0] }).req);
+    await m.flush(); await settle();
+    host.cap = (async (c: string, op: string, args: unknown) => { if (op === "set" || op === "compareExchange") throw new Error("The disk is full."); return cap(c, op, args); }) as typeof cap;
+    m.change(id, (q) => ({ ...q, name: "Orders" }));
+    m.setValue("base", "https://a.test");
+    m.addSet({ id: "second", name: "Second", requests: [] });
+    await settle();
+    expect(m.state.saveError).toBe("Your changes are not being saved. The disk is full.");
+    await m.flush();
+    expect(m.state.saveError).toBeTruthy();
+    host.cap = cap;
+    await m.flush();
+    expect(m.state.saveError).toBeUndefined();
+    const again = new Tests(host, 0);
+    await again.load();
+    expect(again.state.sets.map((s) => [s.name, s.requests.map((r) => r.name)])).toEqual([["My requests", ["Orders"]], ["Second", []]]);
+    expect(again.state.values.sets[0]?.values).toMatchObject([{ name: "base", value: "https://a.test" }]);
+  });
+});

@@ -110,7 +110,9 @@ export function roundCount(entries: Iterable<Entry<Item>>, r: Round | null): { c
   const people = new Set<string>();
   for (const e of entries) {
     const v = e.value;
-    if (v.t !== "card" || v.at < r.starts || v.at >= r.ends) continue;
+    if (v.t !== "card") continue;
+    const at = writtenAt(v.at, e.at);
+    if (at < r.starts || at >= r.ends) continue;
     // Names off (Labs): a card with no name counts, but says nothing of how many people wrote.
     if (v.by === undefined) { if (v.anon === true) { cards++; unnamed++; } continue; }
     cards++;

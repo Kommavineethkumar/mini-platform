@@ -2,6 +2,7 @@
 // The Equipment log as a team that looks after laptops and phones uses it: what does not work, is missing or is no longer used.
 import { expect, it } from "vitest";
 import { makeReady } from "../src/core/ready";
+import { day, desk } from "./readyDesk";
 import { openApp } from "./smokeRun";
 
 const drawn = () => new Promise((r) => setTimeout(r, 20));
@@ -55,3 +56,17 @@ it("a loan that is back is not taken out again beside the one that is out, and a
     expect(kept.loans.get(before.id).returned).toBe("2026-03-09");
   } finally { await close(); }
 });
+
+it("says so on both when two people lent the same thing at the same moment, and counts it once", { timeout: 30_000 }, () => desk("equipment", async (by) => {
+  const drill = by.kept.items?.add({ name: "Drill" });
+  by.kept.items?.add({ name: "Ladder" });
+  for (const who of ["Ana Costa", "Tom Reed"]) by.kept.loans?.add({ item: drill?.id, who, since: day(-1), dueBack: day(3) });
+  await drawn();
+  expect(by.text("header")).toContain("1 of 2 items out");
+  expect(by.rows().map((r) => /(Ana Costa|Tom Reed) · since .* · (.* has it too)/.exec(r)?.slice(1))).toEqual([["Ana Costa", "Tom Reed has it too"], ["Tom Reed", "Ana Costa has it too"]]);
+  const ana = by.kept.loans?.all().find((r) => r.who === "Ana Costa");
+  by.kept.loans?.update(ana?.id ?? "", { returned: day(0) });
+  await drawn();
+  expect(by.rows()).toHaveLength(1);
+  expect(by.rows()[0]).not.toContain("has it too");
+}));

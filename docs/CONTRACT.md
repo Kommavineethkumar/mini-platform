@@ -2445,7 +2445,7 @@ App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. 
 | `mic.started` | `re`, `mime`, `partMs?` | recording; then unsolicited `mic.level`. `partMs` only when it records in parts; without it an app that asked for parts gets one clip of at most 120 000 ms (an older shell, or a talk recorded in the menu bar window) |
 | `mic.part` | `re`, `n`, `mime`, `audio` (base64), `durationMs`, `peak` | a finished part of a recording that goes on: a file that plays by itself, numbered from 0. The rest comes with `mic.clip`, whose `durationMs` and `peak` are then of that last part |
 | `mic.level` | `value` (raw RMS 0..1) | `levelHz` a second (25 unless asked) while recording; measured 58.8 Hz delivered for `levelHz: 60` in headless Chrome |
-| `mic.clip` | `re`, `mime`, `audio` (base64), `durationMs`, `peak`, `reason` | once, after `mic.stop` (`stop`), at `maxMs` (`max`), when the window went to the background (`hidden`) or the person pressed the indicator (`user`) |
+| `mic.clip` | `re`, `mime`, `audio` (base64), `durationMs`, `peak`, `reason` | once, after `mic.stop` (`stop`), at `maxMs` (`max`), when the window went to the background (`hidden`), the person pressed the indicator (`user`) or the microphone was unplugged (`lost`) |
 | `mic.devices` | `re`, `devices: [{id, label}]` | answer to `mic.devices` |
 | `mic.error` | `re`, `name`, `message` | `name` is a DOMException name: `NotAllowedError` (no `device.microphone` declared or no Allow grant, the view is hidden, the window is in the background, or the person said no in the browser), `NotReadableError` (the microphone is already in use), `NotFoundError`, `AbortError` (the app was stopped, disabled or removed while recording) … |
 

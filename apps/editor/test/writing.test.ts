@@ -1,10 +1,11 @@
 // Markdown writing tools: what the lines become. Lists that carry on, blocks, tables, contents, and the names of links and pictures.
-import { Text } from "@codemirror/state";
+import { EditorState, type StateCommand, Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { parseMarkdown } from "../src/markdown";
 import { resolveLink } from "../src/previewLinks";
 import { type Kind, setKind } from "../src/writing/blocks";
 import { codeLines } from "../src/writing/codeLines";
+import { tickHere, toggleCode } from "../src/writing/commands";
 import { contentsNow, contentsState } from "../src/writing/contents";
 import { type Edit, enter, pass, shift, type Spot, takeOut } from "../src/writing/lists";
 import { linkTo, pictureFolder, pictureName } from "../src/writing/names";
@@ -140,5 +141,25 @@ describe("names", () => {
     expect(pictureFolder("notes/a.md", "", ["old"])).toBe("notes/images");
     expect(pictureFolder("a.md", "", ["Assets", "src"])).toBe("Assets");
     expect(pictureFolder("notes/a.md", "![x](../shots/x.png)", ["images"])).toBe("shots");
+  });
+});
+
+describe("commands on a selection", () => {
+  const run = (command: StateCommand, doc: string, anchor: number, head: number): string => {
+    let state = EditorState.create({ doc, selection: { anchor, head } });
+    command({ state, dispatch: (tr) => { state = tr.state; } });
+    return state.doc.toString();
+  };
+  it("whole lines picked, up to the start of the next one, leave that next line alone", () => {
+    expect(run(tickHere, "- [ ] a\n- [ ] b", 0, 8)).toBe("- [x] a\n- [ ] b");
+    expect(run(tickHere, "- [ ] a\n- [ ] b\n- [ ] c", 16, 0)).toBe("- [x] a\n- [x] b\n- [ ] c");
+    expect(run(toggleCode, "a\nb\nc", 0, 4)).toBe("```\na\nb\n```\nc");
+    expect(run(toggleCode, "a\nb\nc", 0, 3)).toBe("```\na\nb\n```\nc");
+    expect(run(toggleCode, "\nb", 0, 0)).toBe("```\n\n```\nb");
+  });
+  it("a code block taken off loses both its fences, also when the selection starts or ends outside its words", () => {
+    expect(run(toggleCode, "```\na\n```\nwords\nmore", 4, 12)).toBe("a\nwords\nmore");
+    expect(run(toggleCode, "```\na\nb\n```\nwords", 0, 11)).toBe("a\nb\nwords");
+    expect(run(toggleCode, "```\na\nb\n```\nwords", 4, 5)).toBe("a\nb\nwords");
   });
 });

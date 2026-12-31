@@ -27,10 +27,9 @@ export async function syncTools(store: Store, before: Tool[], after: Tool[]): Pr
   ]);
 }
 
-/** How long until a view that could not be written is written again. */
-const AGAIN_MS = 5000;
-/** Called, it stops. `onUnsaved` says the names of the views whose last change is not on this device, now and when that changes; `again` tries at once. */
-export type KeptTools = (() => void) & { again(): void; onUnsaved(f: (titles: string[]) => void): () => void };
+/** The views the storage did not take, as they are here: `gone` for one that was deleted here and is still stored. */
+export interface UnsavedTool { id: string; title: string; gone: boolean }
+export interface KeptTools { unsaved(): readonly UnsavedTool[]; onUnsaved(f: () => void): () => void; /** Writes them once more. */ retry(): void; stop(): void }
 
 /**
  * Keeps the session's tools and the stored ones the same: what is changed here is written, and what another window or an agent changes
@@ -40,42 +39,32 @@ export function keepTools(session: Session, store: Store, onStored?: Services["o
   let saved = session.listTools();
   /** Tools with a write of ours on its way, and those that someone else may have changed meanwhile. */
   const writing = new Map<string, number>(), late = new Set<string>(), reads = new Map<string, number>();
-  /** Views whose last change could not be written or deleted, by id, with the name to say. They stay as they are here. */
-  const failed = new Map<string, string>(), told = new Set<(titles: string[]) => void>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tell = () => { for (const f of told) f([...failed.values()]); };
-  /** One view as it is here now: written, or deleted when it is gone. */
+  /** Those whose last write did not go through: what is stored of them is older than what is here, so it does not come in. */
+  const unsaved = new Map<string, UnsavedTool>(), tries = new Map<string, number>(), hear = new Set<() => void>();
   const write = async (id: string, title: string) => {
+    const tool = session.listTools().find((t) => t.id === id), mine = (tries.get(id) ?? 0) + 1;
+    tries.set(id, mine);
     writing.set(id, (writing.get(id) ?? 0) + 1);
-    const now = saved.find((t) => t.id === id);
-    let ok = true;
-    try { await (now ? store.set(key(id), now) : store.delete(key(id))); } catch { ok = false; }
+    const ok = await (tool ? store.set(key(id), tool) : store.delete(key(id))).then(() => true, () => false);
+    // The newest write says how the tool stands.
+    if (tries.get(id) === mine && (ok ? unsaved.delete(id) : unsaved.set(id, { id, title: tool?.title ?? title, gone: !tool }))) for (const f of hear) f();
     const left = (writing.get(id) ?? 1) - 1;
-    if (left) { writing.set(id, left); return; } // the later write says how it went
-    writing.delete(id);
-    if (ok) { if (failed.delete(id)) tell(); }
-    else {
-      if (failed.get(id) !== title) { failed.set(id, title); tell(); }
-      clearTimeout(timer);
-      if (!ended) timer = setTimeout(again, AGAIN_MS);
-    }
-    if (late.delete(id)) void read(id);
+    if (left) writing.set(id, left); else { writing.delete(id); if (!unsaved.has(id) && late.delete(id)) void read(id); }
   };
-  let ended = false;
-  const again = () => { clearTimeout(timer); for (const [id, title] of [...failed]) void write(id, title); };
   const off = session.onToolsChange(() => {
     const was = saved, now = session.listTools(), old = new Map(was.map((t) => [t.id, t]));
     saved = now;
-    for (const t of [...now.filter((x) => !same(old.get(x.id), x)), ...was.filter((x) => !now.some((n) => n.id === x.id))]) void write(t.id, t.title);
+    for (const t of now) if (!same(old.get(t.id), t)) void write(t.id, t.title);
+    for (const t of was) if (!now.some((n) => n.id === t.id)) void write(t.id, t.title);
   });
+  const busy = (id: string) => writing.has(id) || unsaved.has(id);
   const read = async (id: string) => {
-    if (failed.has(id)) return; // what is here is newer, and not written yet
-    if (writing.has(id)) { late.add(id); return; }
+    if (busy(id)) { late.add(id); return; }
     const mine = (reads.get(id) ?? 0) + 1;
     reads.set(id, mine);
     let tool: Tool | undefined;
     try { tool = (await store.get<Tool>(key(id))) ?? undefined; } catch { return; }
-    if (reads.get(id) !== mine || writing.has(id) || failed.has(id) || (tool && !usable(tool))) return;
+    if (reads.get(id) !== mine || busy(id) || (tool && !usable(tool))) return;
     const here = saved.find((t) => t.id === id);
     if (same(here, tool)) return;
     // Known before it is taken in, so that taking it in writes nothing.
@@ -86,7 +75,10 @@ export function keepTools(session: Session, store: Store, onStored?: Services["o
     try { for (const id of new Set([...(await store.list("tool:")).map((k) => k.slice(5)), ...saved.map((t) => t.id)])) await read(id); } catch { /* the next word reads again */ }
   };
   const unfollow = onStored?.((k) => { if (k === undefined) void all(); else if (k.startsWith("tool:") && k.length > 5) void read(k.slice(5)); });
-  return Object.assign(() => { ended = true; clearTimeout(timer); off(); unfollow?.(); }, {
-    again, onUnsaved: (f: (titles: string[]) => void) => { told.add(f); f([...failed.values()]); return () => { told.delete(f); }; },
-  });
+  return {
+    unsaved: () => [...unsaved.values()],
+    onUnsaved: (f) => { hear.add(f); return () => { hear.delete(f); }; },
+    retry: () => { for (const t of [...unsaved.values()]) void write(t.id, t.title); },
+    stop: () => { off(); unfollow?.(); },
+  };
 }

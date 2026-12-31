@@ -233,6 +233,9 @@ const addMonths = (day: number, n: number): number => { const d = new Date(day),
 /** A date in the line that is none, is over or can be read two ways. */
 export const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
 
+/** Words for another day than today that name none: with a time beside them it would be put on today. "Plan next week 4pm" is what is done then. */
+const OTHER_DAY = new RegExp(`(?<!\\b(?:plan|planning|prep|prepare|review|discuss|about|for|of)\\s+(?:the\\s+)?)(?:\\bnext\\s+(?:week(?:end)?|month|year)|\\bthis\\s+weekend|\\bin\\s+(?:a|an|one|two|three|\\d{1,2})\\s+(?:fortnights?|years?)|\\bon\\s+the\\s+weekend|\\b(?:the\\s+)?end\\s+of\\s+(?:the\\s+(?:week|month|year)|${MONTH})|\\bon\\s+(?:new\\s+year['’]?s|christmas)(?:\\s+(?:day|eve))?|\\b(?:${MONTH})\\s+\\d{1,2}\\s*[-–]\\s*\\d{1,2}(?!\\s*[ap]\\.?m\\b)|\\bthe\\s+\\d{1,2}(?:st|nd|rd|th)(?=\\s*(?:$|${CUT})))${WORD_END}`, "i");
+
 const weekdayFrom = (weekday: number, from: number): number => addDays(from, (weekday - new Date(from).getDay() + 7) % 7);
 
 /** "Asha", "Asha and Ben", "Asha, Ben and Caro". */
@@ -399,6 +402,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     }) || cut(`\\b(?:on\\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)day)s${WORD_END}`, ([weekday = ""]) => { repeat = "weekly"; comesOn = weekdayOf(weekday); return weekday; });
   }
 
+  // "Every 25 December", "every Jan 1st": once a year on that date, which is read below.
+  if (repeat === "none") cut(`\\b(?:every|each)\\s+(?=(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})|(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?)${WORD_END})`, () => { repeat = "yearly"; return ""; });
+
   const dated = (weekday: string | undefined, date: string | undefined, month: string | undefined, year: string | undefined): DayRef | null => {
     if (!date || !month) return null;
     const found: DayRef = { on: "date", month: monthOf(month), date: Number(date), year: year ? Number(year) : null, weekday: weekday ? weekdayOf(weekday) : null };
@@ -478,6 +484,20 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     soFar = monthly ? nextDate(31, today) : end;
     if (soFar !== null && soFar !== end) notes.push(`An event on the last day of every month begins in a month of 31 days, so the first one is ${daySaid(soFar, now)}.`);
     return DAY;
+  });
+  // "A week from Friday", "6 weeks from today", "2 weeks from 5 January": counted from that day, which alone would be the wrong one.
+  if (soFar === null) cut(`(?<!\\bfor\\s+(?:about\\s+)?)(?:\\b(?:in|on)\\s+)?${BEFORE}\\b(\\d{1,3}|an?|${HOUR_WORD})\\s+(days?|weeks?|fortnights?|months?)\\s+from\\s+(now|today|tomorrow|tmrw|(?:(?:this|next)\\s+)?(?:${WEEKDAY})|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})|(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?)${WORD_END}${PART}`, ([n = "", unit = "", from = "", p]) => {
+    const base = /^now$/i.test(from) ? today : readLine(from, { now, weekStart, names: [] }).day, many = NUMBER[n.toLowerCase()] ?? hourOf(n);
+    if (base === null || many < 1) return null;
+    soFar = /^m/i.test(unit) ? addMonths(base, many) : addDays(base, many * (/^d/i.test(unit) ? 1 : /^w/i.test(unit) ? 7 : 14));
+    if (p) part = p.toLowerCase();
+    return DAY;
+  });
+  // "Friday week" is the one after this Friday, and "Tuesday in 2 weeks" the Tuesday nearest to then.
+  if (soFar === null && repeat === "none") cut(`${ON}\\b(${WEEKDAY})\\s+(?:week(?=\\s*(?:$|[,.;!?]|at\\b|@|noon\\b|\\d))|in\\s+(\\d{1,2}|an?|${HOUR_WORD})\\s+weeks?)${WORD_END}`, ([weekday = "", n]) => {
+    const many = n === undefined ? 0 : NUMBER[n.toLowerCase()] ?? hourOf(n);
+    soFar = n === undefined ? addDays(weekdayFrom(weekdayOf(weekday), today), 7) : many < 1 ? null : weekdayFrom(weekdayOf(weekday), addDays(today, many * 7 - 3));
+    return soFar === null ? null : DAY;
   });
   if (soFar === null) lastOne((repeat as Repeat) === "monthly" || /\bmonthly\b/i.test(text));
   if (soFar !== null) setDay({ on: "day", at: soFar });
@@ -563,6 +583,16 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     });
   }
 
+  // "Every day for 2 weeks" ends with them. "Every month for 2 days" is how long each one lasts, and stays in the title.
+  let spans: { many: number; unit: number } | null = null;
+  if (repeat !== "none" && until === null) cut(`\\bfor\\s+(?:the\\s+next|(?:the\\s+)?(?:next\\s+)?(\\d{1,3}|an?|${HOUR_WORD}))\\s+(day|week|month|year)s?${WORD_END}`, ([n = "one", unit = ""]) => {
+    const size = ["day", "week", "month", "year"].indexOf(unit.toLowerCase()), many = NUMBER[n.toLowerCase()] ?? hourOf(n);
+    const step = repeat === "yearly" ? 3 : repeat === "monthly" ? 2 : repeat === "weekly" ? 1 : 0;
+    if (many < 1 || size < step || (size === step && many <= every)) return null;
+    spans = { many, unit: size };
+    return CUT;
+  });
+
   // Which day, now that the time is known: the next one still ahead.
   let day: number | null = null;
   // TypeScript cannot see the assignments made inside `cut`.
@@ -589,7 +619,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (passed(day)) day = addDays(day, 7);
     if (chosen.next && startOfWeek(day, weekStart) === startOfWeek(now, weekStart)) notes.push(`“Next ${longDay.format(day)}” is read as the first one coming. For the one after, type its date.`);
   }
-  const unread = chosen === null && start !== null ? UNREAD.exec(text)?.[0] : undefined;
+  const unread = chosen === null && start !== null ? (UNREAD.exec(text) ?? OTHER_DAY.exec(text))?.[0] : undefined;
   if (unread) notes.push(`“${unread}” ${NO_DAY}`);
   if (day !== null && day < today) notes.push("That day has already passed.");
   else if (day !== null && passed(day)) notes.push("That time has already passed today.");
@@ -601,10 +631,14 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (on && (partSaid === "evening" || partSaid === "night") && start !== null && start < NIGHT_ENDS) { day = addDays(day, 1); on = onOf([...on].map((d) => (Number(d) + 1) % 7)); }
   } else if (day !== null) {
     if (comesOn !== null && chosen !== null && chosen.on !== "weekday") while (new Date(day).getDay() !== comesOn) day = addDays(day, 1);
+    // "Every weekday from 2 January" begins on the Monday after that Saturday.
+    if (repeat === "weekdays") while (isWeekend(day)) day = addDays(day, 1);
     day = nightOf(day);
   }
   const first = day ?? today, last = until as DayRef | null;
-  const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
+  const span = spans as { many: number; unit: number } | null;
+  const spanEnd = span && addDays(span.unit > 1 ? addMonths(first, span.many * (span.unit === 3 ? 12 : 1)) : addDays(first, span.many * (span.unit === 1 ? 7 : 1)), -1);
+  const ending = last === null ? spanEnd : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
 
   const title = titleOf(text, kept);
   // Today the form starts at the next half hour, and a meal at its own time while that is ahead.

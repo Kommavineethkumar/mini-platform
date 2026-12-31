@@ -17,6 +17,8 @@ import { useTellTimes } from "./useTellTimes";
 /** How long Undo brings a stopped plan back, and how long everyone's own answers to it are kept for that. */
 export const UNDO_MS = 5 * 60_000;
 const ORPHAN_MS = 2 * UNDO_MS;
+/** An entry that is taken away or said again is not tried again sooner than this. */
+const TRY_AGAIN_MS = 24 * 60 * 60_000;
 
 /**
  * What came of something done to a plan for everyone. `gone`: it has stopped. `theirs`: `name` plans it, and the person may not do
@@ -86,17 +88,17 @@ export function useFocusTogether(team: CollabScope | undefined): FocusTogether |
 
   useTellTimes(room && rs.status === "live" ? rs.entries : undefined, team, change);
 
-  // Each entry of a plan that is over is asked away once while the room is open: a refusal is not tried round and round. So is
-  // each one that is said again.
-  const tried = useRef(new Set<string>());
+  // Each entry of a plan that is over is asked away once a day at most while the room is open: a refusal is not tried round and
+  // round. So is each one that is said again, which a Focus that stays open has to do every week.
+  const tried = useRef(new Map<string, number>());
   useEffect(() => { tried.current.clear(); }, [room]);
   const settled = !!room && !!me && !rs.readOnly && rs.status === "live";
   useEffect(() => {
     if (!room || !me || !settled) return;
-    const at = Date.now(), untried = (id: string) => !tried.current.has(id);
+    const at = Date.now(), untried = (id: string) => at - (tried.current.get(id) ?? -Infinity) >= TRY_AGAIN_MS;
     const old = [...overOf(sorted(rs.entries).once, me, at), ...spentOf(rs.entries, me, at)].filter(untried), again = renewOf(rs.entries, me, name, at).filter((a) => untried(a.id));
     if (!old.length && !again.length) return;
-    for (const id of [...old, ...again.map((a) => a.id)]) tried.current.add(id);
+    for (const id of [...old, ...again.map((a) => a.id)]) tried.current.set(id, at);
     room.batch([...old.map((id) => ({ op: "del" as const, id })), ...again.map((a) => ({ op: "set" as const, ...a }))]).catch(() => {});
   }, [room, me, rs.entries, settled, change]);
   const orphans = settled && me ? orphansOf(rs.entries, me).join("\n") : "";

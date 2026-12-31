@@ -11,8 +11,8 @@ import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { LABEL_ICON, LABEL_TEXT, voteCount, type Board, type Entry, type Item, type Kind } from "./model";
 import {
-  checklistText, creditsOf, durationText, FILL_PLAY_MS, fillAt, fillLine, fillOf, madeByText, nextStepsOf, openQuestionsOf, podiumOf,
-  REVEAL_ORDER, whoText, type ActionSteps, type Credit, type Fill, type Place, type Steps,
+  checklistText, creditsOf, durationText, FILL_PLAY_MS, fillAt, fillLine, fillOf, MADE_TOGETHER, madeByText, namesOnly, nextStepsOf, openQuestionsOf, podiumOf,
+  REVEAL_ORDER, unnamedIn, whoText, type ActionSteps, type Credit, type Fill, type Place, type Steps,
 } from "./wrapUp";
 import { OPEN_QUESTIONS, type StillOpen } from "./recapOrder";
 import { MAKE_A_REPORT } from "./report";
@@ -64,7 +64,12 @@ export interface WrapUpProps {
 }
 
 export function WrapUp(p: WrapUpProps) {
-  const credits = useMemo(() => creditsOf(p.entries, p.board, { veiled: p.veiled, host: p.host, hues: p.hues }), [p.entries, p.board, p.veiled, p.host, p.hues]);
+  // With a card nobody put a name to, how many people wrote is not known either: no count of people, and "Made together".
+  const unnamed = useMemo(() => unnamedIn(p.board), [p.board]);
+  const credits = useMemo(() => {
+    const all = creditsOf(p.entries, p.board, { veiled: p.veiled, host: p.host, hues: p.hues });
+    return unnamed ? namesOnly(all) : all;
+  }, [p.entries, p.board, p.veiled, p.host, p.hues, unnamed]);
   const podium = useMemo(() => podiumOf(p.board, p.veiled), [p.board, p.veiled]);
   const next = useMemo(() => nextStepsOf(p.board, p.kind, p.veiled, p.open, p.actions), [p.board, p.kind, p.veiled, p.open, p.actions]);
   const asked = useMemo(() => openQuestionsOf(p.board, p.kind, p.veiled, p.open, p.actions), [p.board, p.kind, p.veiled, p.open, p.actions]);
@@ -84,7 +89,7 @@ export function WrapUp(p: WrapUpProps) {
       <div class="wu">
         <ul class="wu-stats" aria-label="What the session came to">
           {span && <li class="wu-stat" style={n(0, 0)}><span class="wu-stat-v">{span}</span><span class="wu-stat-k">long</span></li>}
-          <li class="wu-stat" style={n(0, 1)}><span class="wu-stat-v"><Count value={people} /></span><span class="wu-stat-k">{people === 1 ? "person" : "people"}</span></li>
+          {!unnamed && <li class="wu-stat" style={n(0, 1)}><span class="wu-stat-v"><Count value={people} /></span><span class="wu-stat-k">{people === 1 ? "person" : "people"}</span></li>}
           <li class="wu-stat" style={n(0, 2)}><span class="wu-stat-v"><Count value={p.board.cards} /></span><span class="wu-stat-k">{p.board.cards === 1 ? "card" : "cards"}</span></li>
           <li class="wu-stat" style={n(0, 3)}>
             {p.veiled ? <><span class="wu-stat-v wu-hidden"><Icon name="lock" size={14} /></span><span class="wu-stat-k">votes hidden</span></>
@@ -103,7 +108,7 @@ export function WrapUp(p: WrapUpProps) {
 
         <Podium key={revealKey} podium={podium} veiled={p.veiled} canRun={p.canRun} onShow={p.onShowVotes} canSend={p.canSend} onApp={p.onApp} />
 
-        <Credits credits={credits} />
+        <Credits credits={credits} title={unnamed ? MADE_TOGETHER : madeByText(credits)} />
 
         {fill && <FilledUp fill={fill} />}
       </div>
@@ -155,11 +160,11 @@ function Podium({ podium, veiled, canRun, onShow, canSend, onApp }: { podium: Pl
 
 // ------------------------------------------------------------------ the credits
 
-function Credits({ credits }: { credits: Credit[] }) {
+function Credits({ credits, title }: { credits: Credit[]; title: string }) {
   if (credits.length === 0) return null;
   return (
     <section class="wu-sec" aria-label="Credits">
-      <h3 class="wu-h">{madeByText(credits)}</h3>
+      <h3 class="wu-h">{title}</h3>
       <ul class="wu-credits">
         {credits.map((c, i) => (
           <li key={c.id} class="wu-credit" style={{ "--wu-i": Math.min(i, 11) } as JSX.CSSProperties}>

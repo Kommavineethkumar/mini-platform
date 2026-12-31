@@ -265,3 +265,20 @@ it("takes a day plan back as one, but for a block that was moved since", async (
   expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: true, leftCount: 1, text: "1 block was changed since, so it was left as it is. The rest is as it was before the plan." });
   expect([r.value("new"), r.value("moved")?.start, r.value("off")]).toEqual([undefined, at(6, 19), before.off]);
 });
+
+describe("one that is on now", () => {
+  // It is half past nine, and this began at nine.
+  const call: ScheduleEvent = { title: "Call", kind: "meeting", start: at(5, 9), end: at(5, 10), host: me, attendees: [] };
+  it("goes on for longer or ends sooner, though its start has passed", async () => {
+    for (const [ask, end] of [[{ minutes: 90 }, at(5, 10, 30)], [{ minutes: 30 }, at(5, 9, 30)], [{ date: "2024-02-05", time: "09:00", minutes: 75 }, at(5, 10, 15)]] as const) {
+      const r = room({ a: call });
+      expect(await change(r, { id: "a", ...ask })).toMatchObject({ changed: true, start: "2024-02-05T09:00" });
+      expect(r.value("a")).toMatchObject({ start: call.start, end });
+    }
+  });
+  it("still does not move to a time that has passed, and one that is over stays", async () => {
+    const r = room({ a: call, b: { ...call, start: at(5, 8), end: at(5, 9) } });
+    for (const ask of [{ id: "a", time: "08:00" }, { id: "a", date: "2024-02-04" }, { id: "b", minutes: 120 }]) expect(await change(r, ask)).toEqual({ changed: false, message: "That time has already passed." });
+    expect(await change(r, { id: "a", minutes: 2 })).toEqual({ changed: false, message: "An event lasts at least 5 minutes." });
+  });
+});

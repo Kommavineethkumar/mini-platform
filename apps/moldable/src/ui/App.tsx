@@ -1,9 +1,10 @@
 // The shell: surface navigation, the shared inspector dock, global shortcuts and announcements.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, Tabs, useSettle } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, Tabs, useSettle } from "@mini/kit";
 import { preview } from "../core/views";
 import { askFor, type OpenRequest } from "../openPages";
 import type { Labs, Services, SurfaceProps } from "../services";
+import type { KeptTools } from "../tools";
 import type { DockLayout } from "./Inspector";
 import { focusLost, macCtrl } from "./hooks";
 import { requestNav } from "./nav";
@@ -112,6 +113,21 @@ function Splitter({ layout, pct, onChange, body }: { layout: DockLayout; pct: nu
   );
 }
 
+/** Views that the storage did not take, made in Play or in Tools: said above every section, as the change is made in one and seen in another. */
+function UnsavedViews({ views }: { views: KeptTools }) {
+  const [all, setAll] = useState(views.unsaved);
+  useEffect(() => { setAll(views.unsaved()); return views.onUnsaved(() => setAll(views.unsaved())); }, [views]);
+  const [one, ...more] = all;
+  if (!one) return null;
+  return (
+    <Banner tone="danger" layout="bleed" role="alert" action={<Button size="sm" onClick={() => views.retry()}>Try again</Button>}>
+      {more.length ? `Your changes to ${all.length} views could not be saved. They last until Moldable closes.`
+        : one.gone ? `The view “${one.title}” could not be deleted. It comes back when Moldable opens again.`
+        : `Your changes to the view “${one.title}” could not be saved. They last until Moldable closes.`}
+    </Banner>
+  );
+}
+
 /** `open`: a page to show or make, a file or the script, from the view params (Notes' shelf, a sidebar row, a hand-off); `seq` changes with each hand-off. */
 export function App({ services, labs, open }: { services: Services; labs?: Labs; open?: OpenRequest & { seq: number } }) {
   const root = useRef<HTMLDivElement>(null);
@@ -216,6 +232,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
         <IconButton icon="search" label="Search everything" onClick={() => setSpotter(true)} />
       </header>
       {services.folder && <TakenNote taken={taken} openLibrary={services.folder.openLibrary} />}
+      {services.views && <UnsavedViews views={services.views} />}
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
         <main ref={page} class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Content" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>

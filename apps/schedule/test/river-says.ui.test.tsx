@@ -65,3 +65,17 @@ it("is not there on a schedule nobody shares anything on", async () => {
   expect(root.querySelector(".river-view")).not.toBeNull();
   expect(root.querySelector(".river-view .agenda-says")).toBeNull();
 });
+
+it("a whole day stands at the head of the day and takes none of its hours", async () => {
+  setUp(NOW);
+  lab.shared.rows = [
+    row("trip", { title: "Lisbon", host: me, start: new Date(2024, 1, 7).getTime(), end: new Date(2024, 1, 8).getTime() }),
+    row("a", { title: "Planning", host: me, start: NOW + 2 * 3_600_000, end: NOW + 3 * 3_600_000 }),
+  ];
+  await start();
+  expect(says()).toEqual(["All day: Lisbon"]);
+  expect([...root.querySelectorAll(".river-stone-title")].map((b) => b.textContent)).toEqual(["Planning"]);
+  expect([...root.querySelectorAll(".river-free-say")].map((b) => b.textContent)).toEqual(["2 hours free before Planning", "6 hours free after Planning"]);
+  await click(buttons(root).find((b) => b.textContent === "All day: Lisbon"), "the whole day");
+  expect([...(dialog()?.querySelectorAll("input") ?? [])].map((i) => i.value)).toContain("Lisbon");
+});

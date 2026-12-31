@@ -11,13 +11,28 @@
 import { scanText } from "../guard";
 import { NUMBER_SEP, cardNumbersIn, luhn } from "../stain-number";
 
+/**
+ * A private key, all of it: to its last line, or, where the text was cut before that, every line of key letters that follows its
+ * first. A text that only names the first line loses that line alone.
+ */
+export const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,20000}?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:\s|\\[nr])*(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash): [^\n]*|[A-Za-z0-9+/]{16,}={0,2}))*)/;
+
 const SECRET_PATTERNS: RegExp[] = [
+  // First, so that nothing below takes a part of one and leaves the rest.
+  PRIVATE_KEY,
   /\bsk-[A-Za-z0-9_-]{16,}/,
-  /\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{16,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+  /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/,
+  /\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{16,}/,
+  /\bglpat-[A-Za-z0-9_-]{16,}/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bAIza[A-Za-z0-9_-]{30,}/,
+  /\b(?:xox[abeoprs]|xapp)-[A-Za-z0-9-]{10,}/,
+  /\b(?:npm|hf)_[A-Za-z0-9]{30,}/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\bBearer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{16,}=*/i,
+  // the same names as the end of a longer one, or in quotes: DB_PASSWORD=…, "client_secret": "…"
+  /\b[A-Za-z][A-Za-z0-9]{0,40}(?:[_-][A-Za-z0-9]{1,40}){0,6}[_-](?:password|passwd|passphrase|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)["']?\s*[=:]\s*(?!["']?(?:\[redacted\]|\$|<|process\.env|os\.environ))(?:"[^"\n]{6,}"|'[^'\n]{6,}'|[^\s"',;]{6,})/i,
+  /["'](?:password|passwd|passphrase|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)["']\s*:\s*(?!["']\[redacted\])(?:"[^"\n]{6,}"|'[^'\n]{6,}')/i,
   /\b(?:password|passwd|passphrase|secret|api[ _-]?key|token)\s*(?:is|=|:)\s*\S{6,}/i,
   // connection strings with a password in them: scheme://user:password@host
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@/i,

@@ -65,6 +65,18 @@ describe("files added from this computer", () => {
     expect(gone.mock.calls.flat()).toEqual(["a.png"]);
     await expect(takeAway(["a.png"], steps({ trash: async () => ({ item: { id: "t", from: "z" } }) }), gone)).rejects.toThrow("could not confirm the undo");
   });
+  it("go to Trash though one of them was deleted some other way, and that one is told", async () => {
+    const gone = vi.fn(), paths = ["a.png", "b.png", "c.png"], left = new Set(["b.png", "c.png"]);
+    const trash = async (path: string) => { if (!left.delete(path)) throw Object.assign(new Error(`${path} no longer exists.`), { code: "not_found" }); return { item: { id: "t", from: path } }; };
+    const missing = await takeAway(paths, steps({ trash }), gone);
+    expect(missing).toEqual(["a.png"]);
+    expect(gone.mock.calls.flat().sort()).toEqual(paths);
+    expect(undoneWords({ kind: "add", paths }, "", missing)).toBe("Moved 2 added files to Trash. a.png was no longer there");
+    // With none of them there the disk may be away: the undo is kept for later.
+    gone.mockClear();
+    await expect(takeAway(paths, steps({ trash }), gone)).rejects.toThrow("a.png no longer exists.");
+    expect(gone).not.toHaveBeenCalled();
+  });
   it("are followed when an older undo gives one another name, and are counted in words", () => {
     const add: Change = { kind: "add", paths: ["docs/a.md", "docs/b.md"] };
     expect(holdChange([], add, "w", 0)).toHaveLength(1);

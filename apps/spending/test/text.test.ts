@@ -112,6 +112,12 @@ describe("the entry line", () => {
     expect(line("2.50 bus 42", INR)).toBe("2.5|bus 42|2026-12-24");
     expect(line("2 coffees 340", USD)).toBe("2|coffees 340|2026-12-24");
   });
+  it("takes the price for the amount in a currency with three decimals, and in every one with none", () => {
+    expect([line("2 coffees 1.250", KWD), line("3 tea 0.750", KWD), line("2 coffees 8.40", KWD), line("1.250 7up", KWD)]).toEqual(["1.25|2 coffees|2026-12-24", "0.75|3 tea|2026-12-24", "8.4|2 coffees|2026-12-24", "1.25|7up|2026-12-24"]);
+    expect([line("2 coffees 3400", { code: "CLP", scale: 0 }), line("2 kg rice 3.400", { code: "CLP", scale: 0 })]).toEqual(["3400|2 coffees|2026-12-24", "3400|2 kg rice|2026-12-24"]);
+    // In euros 1.250 is a thousand and more, so it is not taken for what two coffees cost.
+    expect(line("2 coffees 1.250")).toBe("2|coffees 1.250|2026-12-24");
+  });
   it("never takes the number of a day it does not use for the amount", () => {
     expect(line("lunch 120 dec 30", INR)).toBe("120|lunch dec 30|2026-12-24");
     expect(line("parking 40 until dec 3")).toBe("40|parking until dec 3|2026-12-24");
@@ -219,6 +225,22 @@ describe("the day at the end of the line", () => {
   it("leaves a weekday or a number of the month that may be another one", () => {
     // It is a Thursday, the 24th.
     for (const t of ["lunch on thursday", "tickets for friday", "black friday", "train last friday", "party on the 31st"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+  });
+
+  it("takes a number of the month that was a few days ago for last month's, also over the year end", () => {
+    expect(takeDay("taxi on the 31st", "2027-01-01")).toEqual({ rest: "taxi", date: "2026-12-31" });
+    expect(takeDay("taxi on 28th", "2027-03-02")).toEqual({ rest: "taxi", date: "2027-02-28" });
+    // Too long ago, or no such day in the month before.
+    expect(takeDay("taxi on the 25th", "2027-01-01")).toBeNull();
+    expect(takeDay("taxi on the 31st", "2026-12-02")).toBeNull();
+  });
+  it("takes a day in figures that can only be one", () => {
+    for (const t of ["12 lunch 23/12/2026", "12 lunch 23.12.2026", "lunch 12 23-12-2026", "12 lunch 12/23/2026"]) expect(line(t), t).toBe("12|lunch|2026-12-23");
+    for (const t of ["lunch 03/12/2026", "lunch 31.11.2026", "lunch 12.23.2026", "24/7 support", "milk for 23/12/2026"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+  });
+  it("never takes a day with points at the start for the amount", () => {
+    for (const t of ["24.12. lunch 12", "31.12. taxi 12.50"]) expect(line(t), t).toBe("Put the day at the end, like 12.50 lunch 3 dec.");
+    expect(line("12.50. lunch")).toBe("12.5|lunch|2026-12-24");
   });
 
   it("stays in the text when it could mean something else", () => {

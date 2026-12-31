@@ -595,8 +595,8 @@ export interface UiState {
   effort: EffortLevel;
   skills: SkillInfo[];
   compacting: boolean;
-  /** A run reached its token or cost budget and waits for the person. */
-  budgetAsk?: BudgetQuestion;
+  /** Runs that reached their token or cost budget and wait for the person, each in its own chat. */
+  budgetAsks?: BudgetQuestion[] | undefined;
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
   /** A skill run by name that asks for values before it starts (`{{client}}` in its text, core/skillSteps.ts). */

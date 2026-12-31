@@ -142,3 +142,14 @@ it("draws a covered part as blocks of the same length", () => {
   expect(masked(line, secretRanges(line))).toBe("a TOKEN=███ b");
   expect(masked("plain", [])).toBe("plain");
 });
+
+it("a private key in a text of several lines is covered with all its lines, also one that was cut before its end", () => {
+  const rows = [`MII${"aB3dE5gH".repeat(7)}`, "Zx9Yw8Vu".repeat(8)], of = (word: string) => `-----${word} RSA PRIVATE ${"KEY"}-----`;
+  for (const lines of [[of("BEGIN"), ...rows, of("END")], [of("BEGIN"), ...rows]]) {
+    const said = maskedText(["Cannot read this key:", ...lines, "Exit code: 1"].join("\n"));
+    for (const row of rows) expect(said).not.toContain(row.slice(0, 12));
+    expect(said).toMatch(/^Cannot read this key:\n/);
+    expect(said).toMatch(/\nExit code: 1$/);
+    expect(said.split("\n")).toHaveLength(lines.length + 2);
+  }
+});

@@ -112,6 +112,9 @@ export function balanceOf(writers: readonly number[]): Balance {
   return { level: "leaning", tilt: Math.max(Math.min(tilt, 9), 4), text: `${wrote} of the ${people} people here added a card. The rest took part by listening${top > fair * 2 ? ", and one or two voices carried a lot" : ""}.` };
 }
 
+/** The balance of a session with cards that have no name to them. */
+export const NO_NAMES_BALANCE = "Some cards have no name, so there is no telling how evenly they came.";
+
 /** People who were here, by id, with the name they last had. Only a valid, bounded list is kept. */
 export function readSeen(raw: string | null): Person[] {
   if (!raw) return [];
@@ -190,10 +193,17 @@ export function hostNotesOf(input: NotesInput): HostNotes {
     const raw = t.cards * 3 + t.votes + (veiled ? 0 : t.reactions);
     t.weight = raw === 0 ? 0 : Math.min(1, Math.log2(1 + raw) / 5);
   }
+  // Names off (Labs): with a card nobody put a name to, who wrote and who only watched is not known, and a face that stands there
+  // with nothing to its name would say whose the card is. The faces are told alike then, by name, and nothing is said of who wrote.
+  const unsigned = inCards.some(([, c]) => c.anon === true && !c.by);
+  if (unsigned) {
+    list.sort((a, b) => Number(b.id === host.id) - Number(a.id === host.id) || a.name.localeCompare(b.name));
+    for (const t of list) { t.weight = 0.5; t.cards = 0; }
+  }
   const wrote = list.filter((t) => t.cards > 0).length;
   const voted = list.filter((t) => t.votes > 0).length;
-  const watched = list.filter((t) => t.cards === 0 && t.votes === 0 && t.reactions === 0).length;
-  const balance = balanceOf(list.map((t) => t.cards));
+  const watched = unsigned ? 0 : list.filter((t) => t.cards === 0 && t.votes === 0 && t.reactions === 0).length;
+  const balance: Balance = unsigned ? { level: "spread", tilt: 0, text: NO_NAMES_BALANCE } : balanceOf(list.map((t) => t.cards));
 
   // What drew people in: how many different people, other than whoever wrote it, gathered around each card.
   let drew: Drew[] = [];

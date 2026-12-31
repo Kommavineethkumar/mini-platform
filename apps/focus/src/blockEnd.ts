@@ -32,6 +32,9 @@ export function endAsTyped(typed: string, range: { from: number; to: number }): 
   for (const next of [0, 1]) {
     const at = new Date(day.getFullYear(), day.getMonth(), day.getDate() + next, Number(m[1]), Number(m[2])).getTime();
     if (at >= range.from && at <= range.to) return at;
+    // The night the clocks go back a time comes twice: the second one, when only that fits. They go back an hour, or half of one.
+    const again = [30, 60].map((n) => at + n * MINUTE).find((t) => typedOf(t) === typedOf(at) && t >= range.from && t <= range.to);
+    if (again !== undefined) return again;
   }
   return null;
 }

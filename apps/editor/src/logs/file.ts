@@ -72,6 +72,8 @@ export class LogFile {
   private searched = 0; private searchedNew = 0;
   hits = 0;
   searching = false;
+  /** The search stopped because a part could not be read: what it found is not all there may be. */
+  unfinished = false;
 
   private readonly blocks = new Map<number, Uint8Array>();
   private readonly wanted = new Map<number, Promise<Uint8Array>>();
@@ -265,7 +267,7 @@ export class LogFile {
   /** Look for something new, or for nothing. `rows` is what the finds go into. */
   search(query: Query | null): void {
     this.searchTurn++;
-    this.query = query; this.hits = 0; this.searched = 0; this.searchedNew = 0; this.searching = !!query;
+    this.query = query; this.hits = 0; this.searched = 0; this.searchedNew = 0; this.searching = !!query; this.unfinished = false;
     this.store.clearHits();
     if (query) void this.look();
   }
@@ -273,7 +275,7 @@ export class LogFile {
   /** Goes on with the search over what has been read since, the newest first. */
   private async look(): Promise<void> {
     if (this.looking || !this.query) return;
-    this.looking = true;
+    this.looking = true; this.unfinished = false;
     let told = this.src.now();
     try {
       for (;;) {
@@ -298,7 +300,7 @@ export class LogFile {
         if (now - told > 120) { told = now; this.onChange(); }
         await this.src.pause();
       }
-    } catch { this.searching = false; } finally { this.looking = false; }
+    } catch { this.searching = false; this.unfinished = true; } finally { this.looking = false; }
     if (!this.closed) this.onChange();
   }
   setRows(rows: LogRows): void {

@@ -1,13 +1,13 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { Banner, Button, ErrorNote, MenuItem, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
 import { exportFromScript, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData, textOf } from "../core/dataFile";
 import { didYouMean, withWord } from "../core/didYouMean";
 import { missing, missingSaid, type OpenTable, readTables, withTable } from "../core/openTables";
-import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
+import { earlier, pageFromScript, readHistory, remember } from "../core/playHistory";
 import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
 import { listPages, savePage } from "../pages";
@@ -16,6 +16,7 @@ import { changer } from "../store";
 import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
+import { EarlierScripts } from "./EarlierScripts";
 import { Editor, type RunMode } from "./Editor";
 import { ExportDialog } from "./ExportDialog";
 import { useFocusAfter } from "./hooks";
@@ -54,7 +55,8 @@ export function Playground({ services, inspect, active = true, incoming, announc
 
   useEffect(() => { store.get<string>("play:source").then((kept) => { saved.current ??= kept; setSource((now) => now ?? kept ?? FIRST_SCRIPT); }); }, [store]);
   const edit = (next: string) => { setChosen(true); setSource(next); };
-  useEffect(() => { if (incoming) edit(incoming.text); }, [incoming]);
+  // The script it takes the place of joins the earlier ones, like one that another script is brought back over.
+  useEffect(() => { if (incoming) { keepMine(); edit(incoming.text); } }, [incoming]);
   // The script is one for all views: what another view wrote comes in here, unless something typed here is still to be saved.
   useEffect(() => onStored?.((key) => {
     if (key && key !== "play:source") return;
@@ -90,7 +92,8 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const scripts = useRef(history); scripts.current = history;
   const keep = (script: string) => { if (!script.trim()) return; const next = remember(scripts.current, script); scripts.current = next; setHistory(next); void changeHistory((now) => remember(now, script)).then(setHistory, () => { /* it is in the list of this window */ }); };
   // The script it replaces joins the list, run or not, so going back to it is one press too.
-  const bringBack = (script: string) => { if (source !== null) keep(source); edit(script); setResult({ state: "idle" }); };
+  const keepMine = () => { const mine = text.current; if (mine !== null && mine !== FIRST_SCRIPT) keep(mine); };
+  const bringBack = (script: string) => { keepMine(); edit(script); setResult({ state: "idle" }); };
   const saveAsPage = async () => {
     if (!source?.trim()) return;
     const page = pageFromScript(await listPages(store), source);
@@ -148,7 +151,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
 
   /** The example takes the script's place, which stays under More, Earlier scripts, unless it is the untouched starter. */
   const openExample = () => {
-    if (source !== null && source !== FIRST_SCRIPT) keep(source);
+    keepMine();
     edit(EXAMPLE_VIEW);
     void run("inspect", EXAMPLE_VIEW);
   };
@@ -217,11 +220,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
               <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>
               {services.exportToBuilder && <MenuItem icon="puzzle" disabled={!source?.trim()} onClick={() => { close(); if (lastResult() === undefined) void exportToBuilder(); else setExporting(true); }}>{MOLDABLE_EXPORT_LABEL}</MenuItem>}
-              {source !== null && earlier(history, source).length > 0 && <>
-                <MenuSep />
-                <div class="mo-menu-head">Earlier scripts</div>
-                {earlier(history, source).map((script) => <MenuItem key={script} icon="history" onClick={() => { close(); bringBack(script); }}>{scriptTitle(script)}</MenuItem>)}
-              </>}
+              {source !== null && <EarlierScripts scripts={earlier(history, source)} onPick={(script) => { close(); bringBack(script); }} />}
             </>
           )}
         </MenuButton>

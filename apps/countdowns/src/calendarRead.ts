@@ -48,8 +48,8 @@ function ruleIn(value: string, dayAt = (m: Moment): string => m.day): Rule {
 const monthLength = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
 /** Whether a series that began on `start` is on `day` too. */
 function isOn(r: Rule, start: string, day: string): boolean {
-  const [y1, m1, d1] = parts(start), [y, m, d] = parts(day), months = (y - y1) * 12 + m - m1, length = monthLength(y, m), week = weekdayOf(day), weekOf = (x: string) => addDays(x, -((weekdayOf(x) - r.from + 7) % 7));
-  const steps = r.freq === "DAILY" ? daysBetween(start, day) : r.freq === "WEEKLY" ? daysBetween(weekOf(start), weekOf(day)) / 7 : r.freq === "MONTHLY" ? months : y - y1;
+  const [y1, m1, d1] = parts(start), [y, m, d] = parts(day), months = (y - y1) * 12 + m - m1, length = monthLength(y, m), week = weekdayOf(day), intoWeek = (w: number) => (w - r.from + 7) % 7;
+  const steps = r.freq === "DAILY" ? daysBetween(start, day) : r.freq === "WEEKLY" ? (daysBetween(start, day) + intoWeek(weekdayOf(start)) - intoWeek(week)) / 7 : r.freq === "MONTHLY" ? months : y - y1;
   if (steps < 0 || steps % r.interval) return false;
   if (r.byMonth.length ? !r.byMonth.includes(m) : r.freq === "YEARLY" && !r.byDay.some((x) => x.n) && m !== m1) return false;
   if (r.byMonthDay.length) {
@@ -67,9 +67,12 @@ const AHEAD = 366 * 5;
 function nextOf(r: Rule, start: string, today: string, except: ReadonlySet<string>): string | null {
   let left = r.count ?? Number.POSITIVE_INFINITY;
   const to = addDays(today > start ? today : start, AHEAD), end = r.until && r.until < to ? r.until : to;
+  // Of a long series most days are on none of its weekdays, and those are passed over without another look.
+  const weekdays = new Set(r.byDay.length ? r.byDay.map((x) => x.day) : r.freq === "WEEKLY" ? [weekdayOf(start)] : [0, 1, 2, 3, 4, 5, 6]);
   // Counted from its first day only when it ends after so many times.
-  for (let day = r.count || start > today ? start : today; day <= end && left > 0; day = addDays(day, 1)) {
-    if (day !== start && !isOn(r, start, day)) continue;
+  const from = r.count || start > today ? start : today;
+  for (let day = from, week = weekdayOf(from); day <= end && left > 0; day = addDays(day, 1), week = (week + 1) % 7) {
+    if (day !== start && (!weekdays.has(week) || !isOn(r, start, day))) continue;
     left--;
     if (day >= today && !except.has(day)) return day;
   }

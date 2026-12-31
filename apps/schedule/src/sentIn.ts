@@ -2,7 +2,7 @@
 // opens. Pure. Everything that arrives is untrusted: only the fields named here are read, each is cut to a length, and nothing is
 // saved by reading it. The form opens filled in and the person presses Create event.
 import { ORIGIN_LIMITS, appId, cutTo, isRecord, oneLine, plainText, readBack, webAddress, type Origin } from "./origin";
-import { DAY_MINUTES, LIMITS, MINUTE, atMinute, dayFromKey, dayKey, isJoinLink, minuteOfDay, startOfDay, type WeekStart } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, atMinute, dayFromKey, dayKey, daysBetween, isJoinLink, minuteOfDay, startOfDay, type WeekStart } from "./model";
 import { minuteOfInput, type Draft } from "./form";
 import { whereIn } from "./where";
 import { readStretch, stretchSaid } from "./stretch";
@@ -131,6 +131,9 @@ export const plainDates = (s: string): string => s.replace(AFTER_DATE, "$1,");
 
 export interface Found { typed: Typed; /** The last of several whole days that it names. */ last: number | null; /** The piece of text it was read from. */ from: string; /** A time zone named beside the time. */ zone: string | null }
 
+/** A day said without its year that seems this far off has only just gone by. */
+export const JUST_GONE = 270;
+
 /**
  * The first day and time still ahead that the words name, read piece by piece (a line, or a sentence of a long one) with the same
  * reader as a typed event. A piece with both a day and a time comes before one with a day only, and that before one with a time
@@ -151,19 +154,21 @@ export function findWhen(text: string, now: number, weekStart: WeekStart): Found
     if (typed.dayNamed ? typed.start === null && (typed.day === today || !DAY_WORDS.test(from)) : !CLOCK_WORDS.test(from)) return null;
     return { typed, last: null, from, zone: typed.start === null ? null : ZONE.exec(from)?.[1] ?? null };
   };
-  let day: Found | null = null, time: Found | null = null;
+  let day: Found | null = null, time: Found | null = null, gone: Found | null = null;
   for (const [i, piece] of pieces.entries()) {
     const found = read(piece);
     if (!found) continue;
-    if (found.typed.dayNamed && found.typed.start !== null) return found;
+    // "The kickoff was Dec 29": said without its year, a day this far off has only just gone by. Any other day comes before it.
+    const past = found.typed.day !== null && daysBetween(today, found.typed.day) > JUST_GONE && !/(?<!\d)20\d\d(?!\d)/.test(piece);
+    if (found.typed.dayNamed && found.typed.start !== null) { if (!past) return found; gone ??= found; continue; }
     if (!found.typed.dayNamed) { time ??= found; continue; }
     // "Date: Mon 28 Dec" with "Time: 10:00 to 11:00" on the next line, which names no day of its own.
     const next = pieces[i + 1];
     const both = next && CLOCK_WORDS.test(next) && !readLine(next, { now, weekStart, names: [] }).dayNamed ? read(`${piece} ${next}`) : null;
-    if (both && both.typed.day === found.typed.day && both.typed.start !== null) return both;
-    day ??= found;
+    if (both && both.typed.day === found.typed.day && both.typed.start !== null) { if (!past) return both; gone ??= both; continue; }
+    if (past) gone ??= found; else day ??= found;
   }
-  return day ?? time;
+  return day ?? gone ?? time;
 }
 
 /** "Tue, Dec 29, read from “Call with Priya Tue 10am”." and what the person should still look at. The hours are in the form. */

@@ -10,6 +10,10 @@ export function readPhrases(draft: Draft): void {
   const { line } = draft;
   line.take("(?:sorted |ordered |in |from )*(?:a to z|alphabetical(?:ly)?(?: order)?|calendar order|date order|order of size|order of date|chronological(?:ly)?(?: order)?|yes before no)", () => { draft.sorted = "own"; return ";"; });
   line.take("(?:sorted |ordered |in )*(descending|ascending)(?: order)?", (m) => { draft.sorted = m[1] === "descending" ? "most" : "least"; return ";"; });
+  line.take("(more|greater|higher|bigger|larger|less|lower|smaller|fewer) (?:than )?or (?:is|equal|equals)(?: to)?(?= N)", (m) => /^(more|greater|higher|bigger|larger)$/.test(m[1]) ? "atleast" : "atmost");
+  line.take("(?:not (?:between|from)|outside(?: of)?(?: between| from)?)(?= N)", () => "outside");
+  line.take("neither", () => "not");
+  line.take("(?<=(?:over|above|under|below|than|is|not|atleast|atmost|equal|equals|equal to|<|>) )zero", () => line.mark({ is: "number", n: 0, money: false, percent: false, year: false, text: "zero" }));
   line.take("(?:at least|no less than|not less than|no fewer than|not under|not below|a minimum of|minimum of)", () => "atleast");
   line.take("(?:at most|no more than|not more than|not over|not above|a maximum of|maximum of|up to(?= N))", () => "atmost");
   line.take("(?:from )?(high|highest|biggest|largest|most|low|lowest|smallest|least|fewest) to (?:high|highest|biggest|largest|most|low|lowest|smallest|least|fewest)", (m) => { draft.sorted = /^(low|small|least|few)/.test(m[1]) ? "least" : "most"; return ";"; });
@@ -71,7 +75,10 @@ export function meantAsName(draft: Draft, i: number, word: string): boolean {
   }
   // "US" and "IT" are no "us" and "it".
   if (/^\p{Lu}+$/u.test(line.raws[i]) && /\p{Ll}/u.test(line.raws.join("")) && word !== "i" && valueNamed(sheet, [word])) return true;
-  // A value that is an everyday word: only straight after the column it is in.
+  // "How many are not paid", in a table with a status Paid. "Who paid" may still ask for the money.
+  const said = valueNamed(sheet, [word]);
+  if (said && new Set(said.hits.map((h) => h.col)).size === 1 && (back(1) === "not" || (word === "paid" && /^(is|are|was|were)$/.test(back(1))))) return true;
+  // A value that is an everyday word: otherwise only straight after the column it is in.
   const col = line.ref(back(b), "col") ?? (b === 2 && line.ref(back(3), "col"));
   const beside = [...(col ? col.cols : []), ...namedInPart(sheet, [next || "?"])];
   return !!valueNamed(sheet, [word])?.hits.some((h) => beside.includes(h.col));

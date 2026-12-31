@@ -77,6 +77,18 @@ describe("Badge", () => {
 });
 
 describe("Tile", () => {
+  it("draws an icon that came with a listed app as a picture, so nothing in it becomes part of the page", () => {
+    for (const drawn of ["#234", "currentColor"]) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path stroke="${drawn}" d="M2 8h12"/><foreignObject><img src="x" onerror="globalThis.__iconRan = true"/></foreignObject><a href="javascript:void 0"><text>x</text></a></svg>`;
+      mount(<Tile icon="box" size={50} svg={svg} />);
+      const tile = root.querySelector<HTMLElement>(".mini-tile")!;
+      expect(tile.querySelector("svg, path, foreignObject, a, [onerror]")).toBeNull();
+      const pic = tile.firstElementChild as HTMLElement;
+      const from = pic.tagName === "IMG" ? pic.getAttribute("src")! : pic.getAttribute("style")!;
+      expect(from).toContain("data:image/svg+xml");
+      expect(pic.tagName).toBe(drawn === "currentColor" ? "SPAN" : "IMG");
+    }
+  });
   it("renders the mini-tile class and no inline fill, radius, elevation or ink unless passed", () => {
     mount(<Tile icon="box" />);
     const el = one<HTMLElement>(".mini-tile");

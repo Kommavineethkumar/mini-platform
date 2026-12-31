@@ -86,3 +86,37 @@ it("Rooms: a class that starts a week later moves along with all its weeks", () 
   await by.fill({ starts: `${day(8)}T18:00` });
   expect(by.text("#editor")).toContain("Yoga \u00b7 Ana Costa has Hall then");
 }));
+
+it.each([["Rooms", rooms, "rooms"], ["Shared machines", machines, "machines"]] as const)("%s: out of use since today says nothing about the days before", (_, page, name) => use(page, async (by) => {
+  const uses = by.kept.uses as Kept, one = name.slice(0, -1), a = by.kept[name]?.add({ name: "Hall" }) as Row, was = uses.add({ what: "Choir", [one]: a.id, who: "Tom Reed", starts: `${day(-1)}T10:00`, until: "11:00" });
+  by.kept.marks?.add({ line: "Hall: Out of use", [one]: a.id, says: "Out of use", note: "A leak" });
+  // What was there yesterday can still be written down, and that day does not say that nobody could be there.
+  await by.open("uses", was.id);
+  await by.press("Change");
+  await by.fill({ note: "Somebody left a coat" });
+  expect(uses.get(was.id)?.note).toBe("Somebody left a coat");
+  expect(by.text("#plan")).not.toContain("Out of use");
+  // Today and later it stays closed.
+  const next = uses.add({ what: "Choir", [one]: a.id, who: "Tom Reed", starts: `${day(1)}T10:00`, until: "11:00" });
+  await by.open("uses", next.id);
+  expect(by.text("#one")).toContain("Hall is out of use");
+}));
+
+it("Rooms: a booking over midnight stands under the next day of the week as well, also into the new year", { timeout: 30_000 }, () => use(rooms, async (by) => {
+  const hall = by.kept.rooms?.add({ name: "Hall" }) as Row, d = new Date(), monday = -((d.getDay() + 6) % 7);
+  by.kept.uses?.add({ what: "Party", room: hall.id, starts: `${day(monday + 3)}T22:00`, until: "02:00" });
+  by.kept.uses?.add({ what: "Dinner", room: hall.id, starts: `${day(monday + 5)}T21:00`, until: "00:00" });
+  await by.press("Week");
+  const cells = by.every("#sheet td").slice(1).map((el) => el.textContent ?? "");
+  expect(cells.map((x) => /Party|Dinner/.exec(x)?.[0] ?? "")).toEqual(["", "", "", "Party", "Party", "Dinner", ""]);
+  expect(cells[4]).toMatch(/^Until 2\s?AM/);
+}));
+
+it("Shared machines: takes a long run through the night, and still sees an end before the start", { timeout: 30_000 }, () => use(machines, async (by) => {
+  const printer = by.kept.machines?.add({ name: "Printer" }) as Row;
+  await by.press("Book a machine");
+  await by.fill({ what: "Long print", machine: printer.id, starts: `${day(1)}T15:00`, until: "14:00" });
+  expect(by.text("#editor-form")).toContain("It ends before it starts.");
+  await by.fill({ until: "08:00" });
+  expect(by.kept.uses?.all().filter((u) => !u.demo)).toMatchObject([{ starts: `${day(1)}T15:00`, until: "08:00" }]);
+}));

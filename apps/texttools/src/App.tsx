@@ -7,7 +7,7 @@ import { call, copyText, words } from "./api";
 import { CompareView } from "./later";
 import { type Choosing, NOT_CHOOSING } from "./CompareView";
 import { change, type Group, type Step, STEPS_MAX, stepTitle, TOOLS } from "./core";
-import { charactersOf, count, counted, linesLeft, num, readingTime, wordsOf } from "./count";
+import { charactersOf, count, counted, linesLeft, notSpaces, num, readingTime, wordsOf } from "./count";
 import { stepKeys, useChanged, useSwapped } from "./motion";
 import { NameDialog, SetsDialog } from "./SetDialogs";
 import { nameFor, sameSteps, type StepSet, stepsLine } from "./sets";
@@ -20,7 +20,7 @@ const GROUPS = Object.keys(TOOLS) as Group[], KEEP_MS = 600, MENU = 300;
 const EXAMPLE = "Shopping   for   Saturday\n\nmilk\nBread\n10 lemons\n2 onions\nbread\nMilk\nmilk\n\n\n\nPick up   the cake at 4.";
 const LANG = typeof navigator === "undefined" ? undefined : navigator.language;
 /** The words of a step that is being written, or of the one at `nth` that is being changed. */
-type Asking = { kind: "replace" | "keep"; nth?: number };
+type Asking = { kind: "replace" | "keep" | "add"; nth?: number };
 type Menu = { of: Group | "more" | "saved"; x: number; y: number };
 /** The name of saved steps is being asked for: of new ones, or of `set`. */
 type Naming = { set?: StepSet };
@@ -186,7 +186,7 @@ export function App() {
           {steps.length > 0 && (
             <div class="step-row">
               <ChipGroup label="Steps, in order" class="steps">
-                {steps.map((s, i) => <Chip key={keys[i]} {...(s.do === "replace" || s.do === "keep" ? { onClick: () => setAsking({ kind: s.do as Asking["kind"], nth: i }), haspopup: "dialog", label: `Change ${stepTitle(s)}`, title: "Change the words" } as const : {})} onRemove={() => remove(i)} removeLabel={`Take off ${stepTitle(s)}`}>{stepTitle(s)}</Chip>)}
+                {steps.map((s, i) => <Chip key={keys[i]} {...(s.do === "replace" || s.do === "keep" || s.do === "add" ? { onClick: () => setAsking({ kind: s.do as Asking["kind"], nth: i }), haspopup: "dialog", label: `Change ${stepTitle(s)}`, title: "Change the words" } as const : {})} onRemove={() => remove(i)} removeLabel={`Take off ${stepTitle(s)}`}>{stepTitle(s)}</Chip>)}
               </ChipGroup>
               <div class="save-steps">
                 {saved ? <p class="muted">Saved as “{saved.name}”</p> : <>
@@ -204,6 +204,7 @@ export function App() {
                   <Disclosure title="Full count">
                     <dl>
                       <div><dt>Characters</dt><dd>{num(counts.characters)}</dd></div>
+                      <div><dt>Without spaces</dt><dd>{num(notSpaces(text, counts.characters))}</dd></div>
                       <div><dt>Sentences</dt><dd>{num(counts.sentences)}</dd></div>
                       <div><dt>Lines</dt><dd>{num(counts.lines)}</dd></div>
                       {counts.longest.length > 0 && <div><dt>Longest words</dt><dd dir="auto">{counts.longest.join(", ")}</dd></div>}
@@ -230,6 +231,7 @@ export function App() {
         <Popover x={menu.x} y={menu.y} width={MENU} label={group ?? (menu.of === "saved" ? "Saved steps" : "More")} onClose={() => setMenu(null)}>
           {group && TOOLS[group].map((t) => <MenuItem key={t.do} sub={t.sub} onClick={() => add({ do: t.do })}>{t.title}</MenuItem>)}
           {group === "Lines" && <MenuItem sub="Leaves out every other line" onClick={() => { setMenu(null); setAsking({ kind: "keep" }); }}>Only lines with…</MenuItem>}
+          {group === "Lines" && <MenuItem sub="In front of each line, behind it, or both" onClick={() => { setMenu(null); setAsking({ kind: "add" }); }}>Add words to each line…</MenuItem>}
           {menu.of === "saved" && <>
             {sets.slice(0, SETS_SHOWN).map((s) => <MenuItem key={s.id} check={saved?.id === s.id} sub={stepsLine(s.steps, 2)} onClick={() => use(s)}>{s.name}</MenuItem>)}
             <MenuSep />

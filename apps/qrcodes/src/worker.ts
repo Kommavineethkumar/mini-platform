@@ -50,6 +50,7 @@ function given(input: (Fields & { kind?: unknown }) | undefined): { kind: Kind; 
   if (!kind) throw problem(`Choose one of these kinds: ${KINDS.join(", ")}.`);
   if (input?.security !== undefined && !SECURITIES.includes(input.security)) throw problem("Choose wpa, wep or none as the Wi-Fi security.");
   if (input?.allDay !== undefined && typeof input.allDay !== "boolean") throw problem("Say allDay as true or false.");
+  if (input?.hidden !== undefined && typeof input.hidden !== "boolean") throw problem("Say hidden as true or false.");
   if (kind === "event" && input?.allDay && (input.starts || input.ends)) throw problem("An event that takes all day has no start or end time. Leave out starts and ends, or allDay.");
   return { kind, fields: input ?? {} };
 }

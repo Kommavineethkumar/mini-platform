@@ -88,6 +88,9 @@ export function readInvite(params: unknown): { session: string; place: InvitePla
 /** What is said when an invite names a session this workspace's list no longer has. */
 export const INVITE_GONE = "That invite is for a session that is not in this list any more. Ask whoever sent it for a new one.";
 
+/** What is said while there is no connection and the list on this device does not have the session a link names. */
+export const LINK_WAITS = "You're offline, and this session is not on this device yet. It opens by itself when you're back online.";
+
 /** The part of a room's scope the sheet reads: what kind of place it is, and its names. */
 export interface InviteScope { kind: "personal" | "workspace" | "project"; label: { workspace: string; project?: string } }
 

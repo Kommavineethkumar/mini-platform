@@ -2,6 +2,7 @@
 // Customer accounts as a customer success team uses it: who needs attention, what renews, and what was agreed in a meeting.
 import { expect, it } from "vitest";
 import { makeReady } from "../src/core/ready";
+import { day, desk } from "./readyDesk";
 import { openApp } from "./smokeRun";
 
 const drawn = () => new Promise((r) => setTimeout(r, 20));
@@ -116,4 +117,20 @@ it("gives an account handed over in Mini its new owner, whoever had it, and take
   const todo = (p.kept.followups as Kept).add({ what: "Send the price", who: "Ben" });
   p.give("followups", todo.id, "Vic Lund");
   expect((p.kept.followups as Kept).get(todo.id).who).toBe("Vic Lund");
+}));
+
+it("says of one that does not renew that it ends, and counts and reminds of no renewal of an account that left", () => desk("accounts", async (by) => {
+  const add = (name: string, health: string, status: string, n: number) => by.kept.renewals?.add({ plan: "Plan", account: by.kept.accounts?.add({ name, health }).id, renewsOn: day(n), status, yearlyValue: 10 });
+  add("Sayer", "Watch", "Not renewing", 10);
+  add("Goer", "Left", "Not started", 100);
+  add("Stayer", "Good", "Not started", 100);
+  await by.press("Accounts");
+  expect(by.rows().find((x) => x.includes("Sayer"))).toMatch(/ends /);
+  expect(by.rows().find((x) => x.includes("Stayer"))).toMatch(/renews /);
+  expect(by.text("header")).not.toContain("in 30 days");
+  await by.open("Sayer");
+  expect(by.text("#record-figures")).toContain("Ends");
+  const told = JSON.stringify(by.saved("reminders"));
+  expect(told).toContain("Stayer");
+  expect(told).not.toContain("Goer");
 }));
