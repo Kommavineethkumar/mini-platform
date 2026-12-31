@@ -386,6 +386,16 @@ describe("going on and looking back", () => {
     await key(await type("Last episode", "8"), "Enter"); expect(line("The Bear")).toBe("Season 1, episode 1 of 8, 8 episodes left"); expect(top()?.querySelector(".wr-bar")).not.toBeNull();
     await key(await type("Season", "2"), "Enter"); expect(line("The Bear")).toBe("Season 2, episode 1");
   });
+  it("says the year that came, and leads to the goal that cannot be", async () => {
+    const said = () => { const el = document.activeElement as HTMLInputElement; return [el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent, el.getAttribute("aria-invalid"), document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent]; };
+    await seed("Dune book\nHeat film"); await finish("dune", "2025-03-20"); await finish("heat", "2026-03-20"); await mount(); await press("Your year");
+    // The keyboard stays on the button, so the heading is what is read out.
+    await press("Go back to 2025"); expect(root.querySelector('[aria-live="polite"].wr-year-name')?.textContent).toBe("2025");
+    await press("Go on to 2026"); await press("Set a goal");
+    await type("Goal for films", "5"); await type("Goal for books", "2000"); await press("Save goals"); await settle(30);
+    expect(said()).toEqual(["Goal for books", "true", expect.stringContaining("whole number up to 999")]);
+    expect(field("Goal for films").getAttribute("aria-invalid")).not.toBe("true");
+  });
   it("sets a goal from the year, counts what is finished for it, and takes it back", async () => {
     await seed("Dune book\nEmma book"); await finish("dune", "2026-03-20"); await mount(); await press("Your year");
     expect(text()).toContain("How many books or films would you like to finish in 2026?"); await press("Set a goal");
@@ -458,7 +468,7 @@ describe("lists of their own", () => {
   it("renames a list, copies it, and takes it away and brings it back", async () => {
     const copied: string[] = []; vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { copied.push(t); } } });
     await seed("Dune book #bookclub\nHeat film\nEmma book, from Ravi #bookclub"); await mount(); await type("Your lists", "Bookclub");
-    await press("More for Bookclub"); await press("Rename"); await type("Name", ""); await press("Rename", top() ?? undefined); expect(top()?.textContent).toContain("Give the list a name"); await type("Name", "Book club"); await press("Rename", top() ?? undefined);
+    await press("More for Bookclub"); await press("Rename"); await type("Name", ""); await press("Rename", top() ?? undefined); expect(top()?.textContent).toContain("Give the list a name"); expect(document.activeElement).toBe(field("Name")); expect(document.getElementById(field("Name").getAttribute("aria-describedby") ?? "")?.textContent).toContain("Give the list a name"); await type("Name", "Book club"); await press("Rename", top() ?? undefined);
     expect(root.querySelector(".wr-list h2")?.textContent).toBe("Book club"); expect(rows("To watch or read")).toEqual(["Dune", "Emma"]);
     await press("More for Book club"); await press("Copy as text"); expect(copied).toEqual(["Book club\n- Dune, book\n- Emma, book"]);
     await press("More for Book club"); await press("Remove the list"); expect(rows("To watch or read")).toHaveLength(3); expect(text()).toContain("Removed the list: Book club"); expect(root.querySelector(".wr-list")).toBeNull();
@@ -471,7 +481,7 @@ describe("thoughts and lines", () => {
   const kept = () => [...(top()?.querySelectorAll(".wr-thoughts > li") ?? [])].map((li) => [li.querySelector(".wr-thought")?.textContent, li.querySelector(".wr-thought-foot .muted")?.textContent]);
   it("keeps one with where they are now, changes it, and brings a deleted one back", async () => {
     await seed("Dune book"); await mount(); await press("Dune"); expect(top()?.textContent).not.toContain("Thoughts and lines"); await press("Start", top() ?? undefined); await run("watchread.update.v1", { id: await idOf("Dune"), page: 143 }); await send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "u:x" });
-    await press("Keep one"); expect(document.activeElement).toBe(field("What do you want to keep")); expect(field("Where in it (optional)").value).toBe("Page 143"); await press("Keep it"); expect(top()?.textContent).toContain("Write down what you want to keep first.");
+    await press("Keep one"); expect(document.activeElement).toBe(field("What do you want to keep")); expect(field("Where in it (optional)").value).toBe("Page 143"); await press("Keep it"); expect(top()?.textContent).toContain("Write down what you want to keep first."); expect(document.getElementById(field("What do you want to keep").getAttribute("aria-describedby") ?? "")?.textContent).toBe("Write down what you want to keep first.");
     await type("What do you want to keep", "Fear is the mind-killer."); await act(async () => { field("These are its own words").click(); }); await press("Keep it");
     expect(kept()).toEqual([["“Fear is the mind-killer.”", "Page 143 · today"]]); await settle(30); expect(document.activeElement?.textContent).toBe("Keep one");
     await press("Change: Fear is"); await type("Where in it (optional)", "Page 12"); await press("Save changes"); expect(kept()[0]?.[1]).toBe("Page 12 · today"); await press("Undo"); await changed(); expect(kept()[0]?.[1]).toBe("Page 143 · today");
