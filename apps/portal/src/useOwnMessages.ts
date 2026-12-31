@@ -1,6 +1,6 @@
 // The messages this person has waiting for a time and the ones they saved, over a whole organisation: read when Messages opens, and
 // again when any of their devices changed them, or the portal sent one.
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Message } from "@mini/types";
 import { mini } from "./host";
 import { onMissed } from "./missed";
@@ -54,12 +54,13 @@ const savedNews = (e: News, held: readonly Saved[]) =>
 export function useOwnMessages(account: string, org: string, on: boolean): OwnMessages {
   const later = useOwnList<Later>(on, useCallback(() => api.laterMessages(account, org), [account, org]), laterNews, account, org);
   const saved = useOwnList<Saved>(on, useCallback(() => api.savedMessages(account, org), [account, org]), savedNews, account, org);
-  return {
+  // The same one until a list changed: the open conversation is drawn from it.
+  return useMemo(() => ({
     ...(later.list ? { later: later.list } : {}), ...(saved.list ? { saved: saved.list } : {}),
     sendLater: async (conversation, input) => { const now = await api.sendLater(account, org, conversation, input); later.set(now.id, now); return now; },
     change: async (id, to) => { later.set(id, await api.changeLater(account, org, id, to)); },
     sendNow: async (id) => { const m = await api.sendLaterNow(account, org, id); later.set(id, null); return m; },
     cancel: async (id) => { await api.cancelLater(account, org, id); later.set(id, null); },
     save: async (conversation, message, to) => { saved.set(message, await api.saveMessage(account, org, conversation, message, to)); },
-  };
+  }), [account, org, later.list, saved.list]);
 }
