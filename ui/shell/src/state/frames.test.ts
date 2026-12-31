@@ -241,6 +241,21 @@ describe("frame lifecycle", () => {
     s.closeApp("d.1");
     expect(f.parked.value).toHaveLength(0);
   });
+
+  it("stopping an app gives its pages the time to save before the host refuses them", async () => {
+    const { s, f, frame, posted } = await setup(["d.1", "d.2"]);
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => { calls.push(url); return { ok: true, status: 200, statusText: "OK", text: async () => "{}" }; });
+    const one = must(s.openView({ appId: "d.1" })), reg = frame(one, "d.1");
+    must(posted.get(one)).length = 0;
+    const stops = () => calls.filter((u) => u.includes("/apps/d.1/stop")).length;
+    s.closeApp("d.1"); s.closeApp("d.1");
+    expect(posted.get(one)).toEqual([expect.objectContaining({ type: "lifecycle", state: "discarding" })]);
+    expect([stops(), f.mountedFrames.value.has(one)]).toEqual([0, true]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect([stops(), f.mountedFrames.value.has(one)]).toEqual([1, false]);
+    reg.unregister();
+  });
 });
 
 describe("native pages when a view or an app is closed", () => {

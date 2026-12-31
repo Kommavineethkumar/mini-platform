@@ -68,7 +68,7 @@ import { layoutMode } from "./layoutModeModel";
 import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { innerIdOf, isOtherItem, otherPaneOf, paneIdOf } from "./otherWorkspaceModel";
-import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
+import { DISCARD_GRACE_MS, frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
@@ -1309,7 +1309,16 @@ export function askUnsaved(kind: EndKind, go: () => void, o: { of?: (viewId: str
 export function closeApp(appId: string) {
   if (!askUnsaved("stop", () => stopApp(appId), { of: (_, id) => id === appId })) stopApp(appId);
 }
+/** Apps told to save, on their way out. */
+const stopping = new Set<string>();
+/** What an app's pages still send once it is stopped is refused, their last save too: they are told to save first, and get the time a hidden view gets. */
 function stopApp(appId: string) {
+  if (stopping.has(appId)) return;
+  if (!hooks.saveNow(appId)) { endApp(appId); return; }
+  stopping.add(appId);
+  setTimeout(() => { stopping.delete(appId); endApp(appId); }, DISCARD_GRACE_MS);
+}
+function endApp(appId: string) {
   let l = layout.value;
   const closed: ViewItem[] = [];
   for (const i of layout.value.items.filter((x) => x.appId === appId)) { const r = lClose(l, i.id); l = r.layout; closed.push(...r.closed); }
@@ -2391,14 +2400,14 @@ export function closeIncomingReview(id: string, forget = false) {
 // ------------------------------------------------------------------ events
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
-  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
+  framesClosed: (items: ViewItem[], appId?: string) => void; /** Tells the app's running pages to save now; false when it has none. */ saveNow: (appId: string) => boolean; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
   openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null;
   /** Another workspace's or project's view in a pane beside, asked by an app (`beside`), or words that say why not. */
   openBeside: (req: OpenRequest & { context: Context }) => Promise<string | null>;
   /** The view as it is to start again in another window: with what it shows now, not what it was opened with (state/viewRows.ts). */
   shownAs: (item: ViewItem) => ViewItem; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
-  openFromOther: () => null, openBeside: async () => null, shownAs: (item) => item, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  openFromOther: () => null, openBeside: async () => null, shownAs: (item) => item, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, saveNow: () => false, reuseFrame: () => undefined };
 /** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
 export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
 function viewsClosed(items: ViewItem[], appId?: string): void {

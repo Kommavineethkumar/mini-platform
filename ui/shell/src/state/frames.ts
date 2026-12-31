@@ -208,6 +208,18 @@ function enforce() {
   discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained, ...unsavedViews.value.keys()])));
 }
 
+/** Tells the running frames, of one app or all of them, to save now. Whether there was one to tell. */
+function saveNow(appId?: string): boolean {
+  let told = false;
+  for (const ctx of allFrames()) {
+    if (!ctx.ready || (appId !== undefined && ctx.appId !== appId)) continue;
+    if (ctx.appId === MINI.editor) void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
+    post(ctx, { type: "lifecycle", state: "discarding" });
+    told = true;
+  }
+  return told;
+}
+
 /**
  * Mini is quitting: tell every running frame, shown or parked, `lifecycle {state:"discarding"}` so it saves (the
  * Editor is asked for its checkpoint too, which saves its open documents), then resolve after the same grace a parked
@@ -216,11 +228,7 @@ function enforce() {
  */
 export function quitPrep(): Promise<void> {
   flushSave();
-  for (const ctx of allFrames()) {
-    if (!ctx.ready) continue;
-    if (ctx.appId === MINI.editor) void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
-    post(ctx, { type: "lifecycle", state: "discarding" });
-  }
+  saveNow();
   return new Promise((resolve) => { setTimeout(resolve, DISCARD_GRACE_MS); });
 }
 
@@ -252,6 +260,7 @@ export function startFrameLifecycle() {
   // Reloading the page, or closing its tab, ends it as quitting does. Once the page is going (`pagehide`) nothing an app sends is
   // heard any more; here there is still a moment, so what was typed in the last second is stored.
   window.addEventListener("beforeunload", () => { void quitPrep(); });
+  hooks.saveNow = saveNow;
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
