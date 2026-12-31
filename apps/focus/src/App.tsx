@@ -65,7 +65,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; /** The length it was set to: less was focused when it was finished early. */ plannedMin?: number; summary: string; /** Where the block came from (sentIn.ts). */ from?: unknown };
-type Status = { /** The break that is on; null for none. */ break?: { until: number; minutes: number } | null; status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
+type Status = { /** The break that is on; null for none. */ break?: { until: number; minutes: number } | null; status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; pausedAt?: string; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
  *  title leads with them ("12:04 · Write spec"), so the time stays in sight from any other window. */
@@ -137,9 +137,13 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
 }
 
 /** During an interruption: when the block would end if the person went on now. It moves with the clock. */
-function EndsIfResumed({ seconds }: { seconds: number }) {
-  const now = useMinute(true);
-  return <p class="ends">Resume now to end at {timeOfDay(Math.max(now, Date.now()) + seconds * 1000)}</p>;
+function EndsIfResumed({ seconds, since }: { seconds: number; since: string | undefined }) {
+  const now = Math.max(useMinute(true), Date.now()), days = since && Number.isFinite(Date.parse(since)) ? whenShort(since, now) : "Today";
+  return <>
+    <p class="ends">Resume now to end at {timeOfDay(now + seconds * 1000)}</p>
+    {/* Left on pause since another day: when, and that finishing it does not count it for today (the worker keeps that day). */}
+    {!days.startsWith("Today") && <p class="ends ends-since">On pause since {days.replace(/^Yesterday/, "yesterday")}. Finish early counts it for that day.</p>}
+  </>;
 }
 
 function TimerDial(props: {
@@ -191,7 +195,7 @@ function TimerDial(props: {
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
     <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
-      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} />}
+      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} since={props.state?.session?.pausedAt} />}
       {props.more}
     </div>
     {props.timer && <FaceChoice timer={props.timer} />}
