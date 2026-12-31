@@ -200,10 +200,11 @@ export function nextPeriod(p: { from: string; to: string }): { from: string; to:
   return { from: plusDays(p.to, 1), to: plusDays(p.to, 1 + long) };
 }
 export interface PeriodChoice { from: string; to: string; label: string }
-/** What can be picked for a new goal, the usual one first. */
+/** What can be picked for a new goal, the usual one first: this quarter, or the next one in the last week of it, when there is no time left to reach anything. */
 export function periodChoices(now: number): PeriodChoice[] {
   const d = new Date(now), y = d.getFullYear(), m = d.getMonth(), q = m - m % 3;
-  return ([["This quarter", months(y, q, 3)], ["Next quarter", months(y, q + 3, 3)], ["This month", months(y, m, 1)], ["Next month", months(y, m + 1, 1)], ["This year", months(y, 0, 12)], ["Next year", months(y + 1, 0, 12)]] as const)
+  const quarters = [["This quarter", months(y, q, 3)], ["Next quarter", months(y, q + 3, 3)]] as const, over = dayString(now) > plusDays(quarters[0][1].to, -7);
+  return ([...(over ? [...quarters].reverse() : quarters), ["This month", months(y, m, 1)], ["Next month", months(y, m + 1, 1)], ["This year", months(y, 0, 12)], ["Next year", months(y + 1, 0, 12)]] as const)
     .map(([label, p]) => ({ ...p, label: `${label}: ${periodWords(p, now)}` }));
 }
 const days = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
