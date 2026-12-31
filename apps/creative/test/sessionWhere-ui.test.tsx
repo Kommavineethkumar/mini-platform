@@ -487,7 +487,7 @@ describe("Every device knows where the app came from", () => {
   it("a listing written again when Schedule opens the session keeps its app, beside its keys", async () => {
     await openSession({ listed: { ...REVIEWED, made: { project: "p9" }, title: "Older title" }, times: { starts: 10, ends: 20 } });
     const list = fx.rooms.get("sessions") as ReturnType<typeof fakeRoom>;
-    expect(list.update).toHaveBeenCalledWith(SESSION, expect.objectContaining({ title: "Spring launch", review: "abcdefgh12345678", made: { project: "p9" } }));
+    expect(list.update).toHaveBeenCalledWith(SESSION, expect.objectContaining({ title: "Spring launch", review: "abcdefgh12345678", made: { project: "p9" } }), { base: expect.objectContaining({ title: "Older title" }) });
   });
 
   it("with the lab off, the listing's app is not read", async () => {

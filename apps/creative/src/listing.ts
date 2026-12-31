@@ -7,7 +7,8 @@ import type { Room } from "./rooms";
  * of a person's own, so when it waited for the connection and somebody listed the session meanwhile, nobody hears that a change was lost.
  */
 export async function listSession(room: Pick<Room<SessionInfo>, "update">, session: string, info: SessionInfo, have?: SessionInfo): Promise<void> {
-  const put = await room.update(session, info, have ? { base: have } : {});
+  if (have) { await room.update(session, info, { base: have }); return; }
+  const put = await room.update(session, info);
   // Made from itself, it changes nothing of another's, and is the new entry it is where there is none.
-  if (!have && put.pending) await room.update(session, info, { base: info });
+  if (put.pending) await room.update(session, info, { base: info });
 }
