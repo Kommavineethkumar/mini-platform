@@ -449,7 +449,7 @@ function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; 
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
         <Chip>{TRIGGER_KIND[t.kind]}</Chip>
         <span class="bd-text">
-          <span class="bd-t">{t.label}</span>
+          <span class="bd-t">{/^\/schedule /.test(t.label) && t.prompt?.trim() ? t.prompt.trim() : t.label}</span>
           <span class="bd-s">{[
             t.eventTopic ? `topic ${t.eventTopic}` : "", hintSays(t.scheduleHint) ?? "", t.timeZone ?? "",
             t.filter ? `when ${Object.entries(t.filter).map(([k, v]) => `${k}=${v}`).join(", ")}` : "",

@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { BotTrigger, BotTriggerOutput, Conversation } from "../src/core/types";
 import { Responsibilities } from "../src/ui/BotStudio";
-import { hintSays } from "../src/ui/bot";
+import { draftFromHint, hintSays } from "../src/ui/bot";
 import { firedWords } from "../src/ui/bots/firedWords";
 import { useCtl } from "../src/ui/common";
 import type { Controller } from "../src/ui/controller";
@@ -213,4 +213,10 @@ it("does not say that a bot has no schedule when Recipes keeps one for it", asyn
 
 it("says a time kept in minutes the way a person does", () => {
   expect(["every 120 minutes", "every 60 minutes", "Every 2880 minutes", "Every 90 minutes", "Weekdays at 09:00", "15 9 * * 1-5", "0 9 1 1 *", "1st day of the month", undefined].map((x) => hintSays(x)?.replace(/\s/g, " "))).toEqual(["Every 2 hours", "Every hour", "Every 2 days", "Every 90 minutes", "Weekdays at 09:00", "Every weekday at 9:15 AM", "0 9 1 1 *", "1st day of the month", undefined]);
+});
+
+it("opens a schedule kept as cron in the form that can make it", () => {
+  expect(draftFromHint("15 9 * * 1-5")).toEqual({ kind: "weekdays", at: "09:15" });
+  // on the even hours is not "every 2 hours" from when it was made
+  for (const x of ["0 */2 * * *", "0 9 1 * *", "5,35 9 * * *", "First Monday of the month at 9:00"]) expect(draftFromHint(x), x).toBeUndefined();
 });

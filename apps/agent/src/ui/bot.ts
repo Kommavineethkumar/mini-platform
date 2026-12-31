@@ -701,9 +701,10 @@ export function scheduleFromDraft(d: ScheduleDraft): { when: string; args: Sched
   return { when: `${listWords(days.map((x) => DAY_SHORT[x]))} at ${at}`, args: { daily: at, days } };
 }
 
-/** The form's schedule for a schedule in words, or undefined when the form cannot make it ("first Monday of the month", cron). */
+/** The form's schedule for a schedule in words, or undefined when the form cannot make it ("first Monday of the month", `0 9 1 * *`). */
 export function draftFromHint(when: string | undefined): ScheduleDraft | undefined {
-  const args = scheduleArgsFromHint(when);
+  // a chat's schedule may be kept as cron, and "15 9 * * 1-5" is one of the form's own
+  const args = scheduleArgsFromHint(when) ?? (when ? scheduleArgsFromHint(whenWords(when)) : undefined);
   if (!args) return undefined;
   if ("every" in args) return { kind: "every", n: Number.parseInt(String(args.every), 10), unit: String(args.every).endsWith("h") ? "hours" : "minutes" };
   return args.weekdays ? { kind: "weekdays", at: args.daily } : args.days ? { kind: "days", at: args.daily, days: args.days } : { kind: "daily", at: args.daily };
