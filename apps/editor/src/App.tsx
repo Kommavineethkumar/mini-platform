@@ -595,7 +595,11 @@ export function App() {
   });
   useListMotion(tabStrip, tabs.map((t) => t.path), { view: desks.id ?? "", still: desks.coming });
 
-  const patchTab = useCallback((path: string, patch: Partial<Tab>) => { desks.patch(path, patch); setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))); }, []);
+  /** `tabsRef` has it at once: what goes on in the same turn (a Save after a choice in the comparison) must not read the tab as it was. */
+  const patchTab = useCallback((path: string, patch: Partial<Tab>) => {
+    const to = (ts: Tab[]) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t));
+    desks.patch(path, patch); tabsRef.current = to(tabsRef.current); setTabs(to);
+  }, []);
   const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
 
   /** What to keep as the draft of `path` right now, or null when it is clean, closed, or belongs to another workspace. */
