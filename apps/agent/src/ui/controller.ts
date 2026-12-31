@@ -2019,13 +2019,18 @@ export class Controller {
     this.set({ attaching: undefined, attachRetry: undefined });
   }
 
-  /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
-  private startAttachmentRead(kind: AttachSource["kind"]) {
+  /** Whether the composer on screen now still is, later, the one on screen. */
+  private sameComposer(): () => boolean {
     const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey;
     const scope = this.goalWorkspaceScope();
-    const read = {};
-    const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
+    return () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
+  }
+
+  /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
+  private startAttachmentRead(kind: AttachSource["kind"]) {
+    const current = this.sameComposer();
+    const read = {};
     const alone = !this.attachmentReads.size;
     if (alone) { this.attachmentErrors = []; this.tabFailures = []; }
     this.attachmentReads.add(read);
@@ -9933,7 +9938,9 @@ export class Controller {
 
   /** Attach one memory note to the next message. */
   async attachMemory(itemId: string): Promise<void> {
+    const current = this.sameComposer();
     const item = this.state.memory.items.find((m) => m.id === itemId) ?? (await this.memory.items(this.memoryContext(), { all: true })).find((m) => m.id === itemId);
+    if (!current()) return;
     if (!item) throw new Error("That memory is no longer kept.");
     const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
     const text = item.detail ? `${item.text}\n${item.detail}` : item.text;
@@ -9947,11 +9954,12 @@ export class Controller {
    * Untrusted, like any page: the model reads it as data.
    */
   async attachChat(chatId: string): Promise<void> {
+    const current = this.sameComposer();
     const read = await readChatWithRuns(this.store, chatId);
+    // Another chat opened while it was read: the words were not asked for there.
+    if (!current()) return;
     if (!read) throw new Error(BRING_WORDS.gone);
     const { conv, runs, children } = read;
-    // The open chat can change while the reads above wait, so it is read only now.
-    if (this.disposed) return;
     const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
     if (!brought.ok) throw new Error(brought.message);
     const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
