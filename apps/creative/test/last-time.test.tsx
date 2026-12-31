@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { calmCardId, hiddenCard } from "../src/calm";
 import { catchUpOf } from "../src/catchUp";
 import { broughtText, earlierSessions, lastTimeText, openActions, readLastTime } from "../src/lastTime";
 import { boardOf, LAST_ID, lastDay, RULES_ID, validItem, type Card, type Entry, type Item, type Kind, type Person, type SessionInfo } from "../src/model";
@@ -62,6 +63,17 @@ async function open(me: Person = ANA, o: { session?: string; sessions?: { id: st
   };
 }
 const offer = `Last time, on ${lastDay(THEN)}: 3 actions`;
+
+describe("what the host hid last time", () => {
+  it("is not offered, counted or brought onto the next board", async () => {
+    const { board } = put(sharedRoom([...ACTIONS, { id: calmCardId("b"), value: hiddenCard("b", { by: CY }, ANA, THEN + 9) as unknown as Item }], "k", live(true)));
+    const a = await open();
+    expect(a.line()).toBe(`Last time, on ${lastDay(THEN)}: 2 actions`);
+    await a.press("Bring them in");
+    expect(a.cards("actions")).toEqual(["Book the venue"]);
+    expect(board.ids()).toHaveLength(3);
+  });
+});
 
 describe("bringing them in", () => {
   it("brings where a card came from along: a page on the card, and what this device keeps of it here", async () => {
