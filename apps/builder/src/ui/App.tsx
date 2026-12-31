@@ -101,7 +101,7 @@ import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { movedTo, renameInPage } from "../core/naming";
-import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
+import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, numberAt, redo, undo, versionNow, withApp } from "../core/app/history";
 import { failedWords } from "../core/app/failedWords";
 import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
@@ -2118,14 +2118,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const d = currentDraft.current;
     if (!team || !d?.app || !d.projectId) throw new Error("There is no app to show yet.");
     const { header, html, head } = d.app, of = suggest ? baseOf(d, teamUi.card) : undefined;
-    const second = beside === undefined ? undefined : beside > head ? goForwardTo(d.app, beside) : goTo(d.app, beside), other = second && second.head === beside ? { number: beside + 1, page: { header: second.header, html: second.html } } : undefined;
-    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), ...(other ? { other } : {}), page: { header, html } });
+    const second = beside === undefined ? undefined : beside > head ? goForwardTo(d.app, beside) : goTo(d.app, beside), other = second && second.head === beside ? { number: numberAt(d.app, beside), page: { header: second.header, html: second.html } } : undefined;
+    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: versionNow(d.app), mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), ...(other ? { other } : {}), page: { header, html } });
     const has = suggest && answered.length ? team.list().find((a) => a.key === team.keyOf(d.projectId ?? "")) : undefined;
     if (has) try { await team.madeWork(doing.filter((c) => answered.includes(c.id)), has); } catch { return "Your version is suggested, but which comments it answers did not go along. Say it in a reply."; }
     // A version that the maker used and undid since is one to try and use again: what the team has now is without it.
     if (!suggest) for (const a of team.suggested(team.keyOf(d.projectId))) if (a.used && takenOut(d.app, a.used)) void team.dropUsed(a).catch(() => { /* said as before, until the next version is shown */ });
     // Said once the team has the version, so nobody reads of one that did not go. The version is there, whatever happens to these.
-    if (!suggest) try { for (const id of answered) await team.setDone(id, true, head + 1); } catch { return `Version ${head + 1} is shown, but not every comment it answers could be marked as done. Mark them below.`; }
+    if (!suggest) try { for (const id of answered) await team.setDone(id, true, versionNow(d.app)); } catch { return `Version ${versionNow(d.app)} is shown, but not every comment it answers could be marked as done. Mark them below.`; }
     return undefined;
   };
   const copyTeamApp = async (from: TeamApp, page: TeamPage, carry?: { records?: string }) => {
@@ -3509,7 +3509,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {tools.everyday.map(toolRow)}
         <div class="bd-side-cap">For developers</div>
         {tools.dev.map(toolRow)}
-        <div class="bd-me" title={`${draft.id}, package ${draft.version}`}><span>Draft<small class="num">Version {draft.app ? draft.app.head + 1 : draft.version}</small></span></div>
+        <div class="bd-me" title={`${draft.id}, package ${draft.version}`}><span>Draft<small class="num">Version {draft.app ? versionNow(draft.app) : draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
@@ -3627,7 +3627,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.app ? `Version ${draft.app.head + 1}` : draft.version} · draft</span></div>
+                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.app ? `Version ${versionNow(draft.app)}` : draft.version} · draft</span></div>
                       {previewMod
                         ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                         : <Loading what="Loading preview…" />}

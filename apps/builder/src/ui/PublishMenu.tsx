@@ -3,6 +3,7 @@ import { surfaceNotes } from "../core/app/surfaces";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { numberAt, versionNow } from "../core/app/history";
 import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
@@ -132,7 +133,7 @@ export function installedTurn(d: Pick<Draft, "app" | "sent"> & FaceSource, have:
   // A package sent before its look was kept: the name Mini lists is all there is to go by.
   const look = d.sent?.find((x) => x.version === have.version)?.look;
   const renamed = look !== undefined ? look !== lookOf(d) : have.name !== undefined && have.name !== (d.name.trim() || d.app.header.name);
-  return { n: i + 1, same: i === d.app.head && !renamed, renamed };
+  return { n: d.app ? numberAt(d.app, i) : i + 1, same: i === d.app.head && !renamed, renamed };
 }
 
 /** The view "Open" opens: an app's first one. */
@@ -391,7 +392,7 @@ export function PublishMenu(p: PublishMenuProps) {
             ) : (
               <>
                 {losses.length > 0 && <LossNote losses={losses} onMove={app && p.onMove && !p.busy && !working ? (l, to) => { if (p.onMove) moveInto(app.html, l, to, p.onMove); } : undefined} />}
-                {have && !mine?.same && <p>{mine && app ? (mine.n === app.head + 1 ? "Its name or icon has changed since you added it." : `Version ${app.head + 1} replaces version ${mine.n}.`) : "This version replaces the one you have."}</p>}
+                {have && !mine?.same && <p>{mine && app ? (mine.n === versionNow(app) ? "Its name or icon has changed since you added it." : `Version ${versionNow(app)} replaces version ${mine.n}.`) : "This version replaces the one you have."}</p>}
                 {since && (
                   <div class="bd-pub-since">
                     <span class="muted">{since.way === "new" ? "New since then:" : "This takes away:"}</span>

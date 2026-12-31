@@ -3,7 +3,7 @@
 // puts an earlier one back. Each entry of `Draft.sent` names what it was made of, so it does not depend on the chat's history: a turn
 // can be undone and written over, and the version people use is still here. Pure apart from hashing. No DOM, no Preact.
 import { changeLines, summaryOf } from "./app/changes";
-import { commit, keepSource, reviveHeader, reviveNamed, snapshotSha, withApp } from "./app/history";
+import { commit, keepSource, numberAt, reviveHeader, reviveNamed, snapshotSha, withApp } from "./app/history";
 import { type Loss, lossesBetween } from "./app/keeps";
 import { MAX_NEWS, newsStart, type Note, reviveNotes } from "./app/news";
 import { lookOf, namingOf, sentTurn, withNaming } from "./naming";
@@ -93,7 +93,7 @@ const DAY = { day: "numeric", month: "short" } as const;
 /** What a sent version is called: the chat's number for it, or the day it was sent once the chat no longer has it. */
 export function sentName(d: Pick<Draft, "app" | "sent">, entry: SentVersion): string {
   const i = sentTurn(d, entry.version);
-  if (i >= 0) return `Version ${i + 1}`;
+  if (i >= 0 && d.app) return `Version ${numberAt(d.app, i)}`;
   return entry.at ? `The version of ${new Date(entry.at).toLocaleDateString(undefined, DAY)}` : "An earlier version";
 }
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);

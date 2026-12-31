@@ -74,6 +74,6 @@ export function otherVersions(app: AppDraft | undefined): { index: number; numbe
   const now = app?.turns[app.head]?.sha;
   return versionsOf(app).versions.reverse().flatMap((v) => {
     const version = app?.turns[v.index]?.sha;
-    return v.html !== undefined && version && version !== now ? [{ index: v.index, number: v.index + 1, version, ask: v.ask.trim().replace(/\s+/g, " ") }] : [];
+    return v.html !== undefined && version && version !== now ? [{ index: v.index, number: v.number, version, ask: v.ask.trim().replace(/\s+/g, " ") }] : [];
   }).filter((v, i, all) => all.findIndex((o) => o.version === v.version) === i);
 }
