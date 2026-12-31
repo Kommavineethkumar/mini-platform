@@ -13,6 +13,8 @@ export interface Picks {
   /** Everything from the last picked (or open) row to `path`, on top of what was picked before that row. */
   range(path: string, from: string | null): void;
   all(): void;
+  /** These and nothing else, of the rows the list shows. */
+  these(paths: readonly string[]): void;
   clear(): void;
   /** Where the next range starts, without picking anything. */
   startAt(path: string): void;
@@ -66,6 +68,12 @@ export function usePicks(on: boolean, scope: string, shown: readonly PickRow[], 
     all() {
       if (!on) return;
       set(new Set(shown.filter((row) => !row.blocked).map((row) => row.path)), leftOut(shown));
+    },
+    these(paths) {
+      if (!on) return;
+      const wanted = new Set(paths);
+      anchor.current = undefined;
+      set(new Set(shown.filter((row) => wanted.has(row.path) && !row.blocked).map((row) => row.path)));
     },
     clear() { anchor.current = undefined; set(NONE); },
     startAt(path) { if (on) anchor.current = { scope, path, base: current() }; },
