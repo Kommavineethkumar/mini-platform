@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { frameHidden, keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
+import { listSession } from "./listing";
 import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, remixedFrom, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readBegin, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type Begin, type SessionArrival } from "./handoff";
 import { paneRelay } from "./panes";
@@ -405,7 +406,7 @@ export function App() {
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys and app stay with it.
     const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have), from = remixedFrom(have);
-    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}), ...(from ? { from } : {}) }).catch(() => undefined);
+    listSession(room, session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}), ...(from ? { from } : {}) }, have).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
 
   // Words left in a session that has gone from the list go too. Undo of a removal has its time: this looks once, on opening.
