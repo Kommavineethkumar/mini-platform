@@ -448,9 +448,12 @@ if (typeof IntersectionObserver === "function") new IntersectionObserver((seen) 
 // ---- Takings ----
 
 function drawTakings() {
-  const keys = [...new Set([today(), ...sales.map((s) => dayOf(s.at))])].sort();
+  // By day once: a year of sales is thousands of them on hundreds of days.
+  const byDay = new Map([[today(), []]]);
+  for (const s of sales) { const k = dayOf(s.at), some = byDay.get(k); if (some) some.push(s); else byDay.set(k, [s]); }
+  const keys = [...byDay.keys()].sort();
   if (!keys.includes(day)) day = today();
-  const at = keys.indexOf(day), list = sales.filter((s) => dayOf(s.at) === day).sort((a, b) => b.at - a.at);
+  const at = keys.indexOf(day), list = [...byDay.get(day)].sort((a, b) => b.at - a.at);
   $("day-name").textContent = dayWords(day);
   $("day-before").disabled = at === 0;
   $("day-after").disabled = at === keys.length - 1;
@@ -477,7 +480,7 @@ function drawTakings() {
     const rows = [...by.values()].sort((a, b) => b.sum - a.sum), most = Math.max(...rows.map((r) => r.sum), 0.01);
     $("rank").replaceChildren(...rows.map((r) => el("div", null, el("span", null, `${r.name} `, el("span", { class: "sub" }, `${r.qty} sold`)), el("strong", { class: "digits" }, money(r.sum)), el("i", { "aria-hidden": "true", style: `${colour(r.c)};width:${Math.max(2, r.sum / most * 100)}%` }))));
   }
-  const past = keys.map((k) => ({ k, list: sales.filter((s) => dayOf(s.at) === k) })).filter((d) => d.list.length).reverse();
+  const past = keys.map((k) => ({ k, list: byDay.get(k) })).filter((d) => d.list.length).reverse();
   $("days-panel").hidden = past.length < 2;
   $("days").replaceChildren(...past.map((d) => el("li", { class: "item", "aria-current": d.k === day ? "true" : null }, el("button", { class: "button quiet", type: "button", onclick: () => { day = d.k; drawTakings(); if ($("takings").scrollIntoView) $("takings").scrollIntoView({ block: "start" }); } }, el("span", null, dayWords(d.k)), el("span", { class: "digits" }, `${money(sum(d.list))} \u00b7 ${count(d.list.length, "sale")}`)))));
 }
