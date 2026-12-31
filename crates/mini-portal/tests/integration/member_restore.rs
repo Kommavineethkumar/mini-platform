@@ -305,6 +305,24 @@ fn scheduling_an_offboarding_closes_the_invites_already_out_to_that_person() {
     assert_eq!(status_of(&p, &w.op, &w.org, &ana_id), "active");
 }
 
+/// The workspace somebody was invited to can be deleted before they accept. They still join, by both ways in.
+#[test]
+fn an_invite_to_a_workspace_that_was_deleted_still_lets_the_person_in() {
+    let p = start();
+    let w = world(&p);
+    let (kim, _) = p.register("kim@acme.test", "Kim", None);
+    let gone = p.ok(p.post(&format!("/orgs/{}/workspaces", w.org), &w.op, json!({"name": "Gone"})))["workspace"]["id"].as_str().unwrap().to_string();
+    let invite = |email: &str, places: serde_json::Value| p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": email, "workspaceIds": places})))["token"].clone();
+    let (new, both) = (invite("zed@acme.test", json!([gone])), invite("kim@acme.test", json!([gone, w.eng])));
+    p.ok(p.call("DELETE", &format!("/workspaces/{gone}"), Some(&w.op), None));
+
+    let zed = p.ok(p.call("POST", "/auth/register", None, Some(json!({"email": "zed@acme.test", "name": "Zed", "password": "correct horse", "inviteToken": new}))));
+    let me = p.ok(p.get("/me", zed["token"].as_str().unwrap()));
+    assert_eq!((&me["orgs"][0]["id"], &me["orgs"][0]["workspaces"]), (&json!(w.org), &json!([])));
+    let joined = p.ok(p.post("/invites/accept", &kim, json!({"token": both})));
+    assert_eq!(joined["workspaces"].as_array().unwrap().iter().map(|x| &x["id"]).collect::<Vec<_>>(), [&json!(w.eng)], "the place that is still there");
+}
+
 /// Whoever was to take the work over can leave before the day comes. The work then goes the way it does with nobody named.
 #[test]
 fn work_is_not_handed_to_somebody_who_left_before_the_day() {
