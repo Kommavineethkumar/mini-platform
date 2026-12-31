@@ -20,6 +20,8 @@ export type Reading =
 const DOUBT = new Set("for of until till since before after by from to not no like than between and or vs the every each next last".split(" "));
 /** A date without a year may be from the end of last year ("28 dec" typed in January), but not from long ago. */
 const LAST_YEAR_DAYS = 60;
+/** "On the 30th" is one of last month while it is no longer ago than a weekday can be. */
+const LAST_MONTH_DAYS = 6;
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const FEW = ["", "", "two", "three", "four", "five", "six"];
@@ -50,8 +52,11 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   }
   const ofMonth = /(?:^|\s)on (?:the )?(\d{1,2})(?:st|nd|rd|th)$/i.exec(text);
   if (ofMonth) {
-    const date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(ofMonth[1]));
-    return found(ofMonth.index, date && date <= today ? date : null);
+    const day = Number(ofMonth[1]), date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), day);
+    if (date && date <= today) return found(ofMonth.index, date);
+    // "on the 31st" on the 2nd of January: the one of the month before, when it was only a few days ago.
+    const before = addDays(`${today.slice(0, 8)}01`, -1), last = makeDay(Number(before.slice(0, 4)), Number(before.slice(5, 7)), day);
+    return found(ofMonth.index, last && last >= addDays(today, -LAST_MONTH_DAYS) ? last : null);
   }
   const iso = /(?:^|\s)(\d{4}-\d\d-\d\d)$/.exec(text);
   if (iso) return found(iso.index, isDay(iso[1]) ? iso[1] : null);
@@ -93,7 +98,13 @@ function dayFrom(text: string): number {
   return text.length;
 }
 /** "3 dec coffee 4": the 3 is a day, or the amount for something of December. Either way a number at the end is another. */
-const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text); return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31; };
+const dayFirst = (text: string): boolean => {
+  // "24.12. lunch 12", as days are written in German: 24.12 is no amount with a point behind it and another number to come.
+  const [, day = "", month = ""] = /^(\d{1,2})\.(\d{1,2})\.\s.*\s\d[\d.,'’]*$/u.exec(text) ?? [];
+  if (makeDay(2000, Number(month), Number(day))) return true;
+  const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text);
+  return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31;
+};
 
 // ------------------------------------------------------------------ the amount
 
