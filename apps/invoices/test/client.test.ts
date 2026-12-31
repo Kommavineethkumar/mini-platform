@@ -120,4 +120,6 @@ it("gives up the widths of a statement's columns on a narrow screen, so no amoun
   const { PAPER_CSS, SCREEN_CSS } = await import("../src/paper"), fixed = [...PAPER_CSS.matchAll(/\.lines \.([db])\{width:\d+mm/g)].map((m) => m[1]);
   expect(fixed).toEqual(["d", "b"]);
   expect(SCREEN_CSS.split("@container").find((part) => part.includes("[data-statement]"))).toContain(".lines[data-statement] tbody td{width:auto;padding-right:0}");
+  // A row of a grid holds both amounts beside each other however long they are; this one breaks between them.
+  expect(SCREEN_CSS).toMatch(/\.lines\[data-statement\] tr\{display:flex;flex-wrap:wrap;/);
 });
