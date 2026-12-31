@@ -91,6 +91,10 @@ const CSS = [
   ".tall thead th{position:sticky;top:0;z-index:1;background:var(--card,Canvas)}", // style-ok: over the rows of its own table
   ".tall .across tr>:first-child{position:sticky;left:0;min-width:96px;max-width:200px;background:var(--card,Canvas)}", // style-ok: over the cells that slide under it
   ".tall .across thead tr>:first-child{z-index:2}", // style-ok: over both
+  "input[type=date]{min-height:36px;padding:0 var(--sp-2);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent);color:inherit;font:inherit}",
+  ".days{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-3)}",
+  ".day{display:flex;align-items:center;gap:var(--sp-2)}",
+  ".two>.day{display:grid;align-items:stretch;gap:var(--sp-1)}",
   "input[type=text]{width:100%;min-height:36px;padding:0 var(--sp-3);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent)}",
   ".any{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);max-height:132px;padding:var(--sp-2) var(--sp-3);overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
   ".any label{display:flex;align-items:center;gap:var(--sp-2);min-height:28px;min-width:0;overflow-wrap:anywhere}",
@@ -101,7 +105,7 @@ const CSS = [
   ".x:disabled{opacity:.35;cursor:default}",
   ".x svg{display:block;width:16px;height:16px}",
   "@media (max-width:480px){.picks select{flex:1 1 130px}.picks .b{margin-inline-start:0;flex:1 1 100%}.report .bars .name{max-width:110px}}",
-  "@media (pointer:coarse){.x{width:44px;height:44px;padding:var(--sp-3)}.more,input[type=text],.those button{min-height:44px}td .n{padding-block:var(--sp-2)}}",
+  "@media (pointer:coarse){.x{width:44px;height:44px;padding:var(--sp-3)}.more,input:is([type=text],[type=date]),.those button{min-height:44px}td .n{padding-block:var(--sp-2)}}",
 ].join("");
 
 /** On paper: in the page's own document, so what the app says about its elements is taken back first. */
@@ -175,7 +179,31 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   const share = new Intl.NumberFormat(undefined, { style: "percent" });
   const shown = (v: number | null) => (v === null ? say("None") : num(v));
   const LOOK: Record<ReportLook, string> = { figure: say("One figure"), bars: say("Bars"), split: say("Shares of the whole"), line: say("Line"), table: say("Table") };
-  const spanWords = (s: ReportSpan) => about.spans.find((x) => x.span === s)?.label ?? "";
+  const { spanWords } = about;
+  /** A day is being typed: the window is not drawn again under it. */
+  let typing = false;
+  /** What asks for the time: a choice, and with "Other dates…" the first and the last day. `pick` hears each change. */
+  const timeOf = (name: string, now: ReportSpan, pick: (span: ReportSpan) => void): Child[] => {
+    const days = about.own(now);
+    const day = (label: string, side: "from" | "to") => {
+      const hear = () => {
+        typing = false;
+        if (!days || box.value === days[side] || !box.validity.valid) return;
+        days[side] = box.value;
+        pick(`${days.from}..${days.to}`);
+      };
+      // Typed, it passes through years like 0002 and 0020: it counts once the person is done. Picked, it counts at once.
+      const box: HTMLInputElement = el("input", { type: "date", min: "1900-01-01", "aria-label": label, value: days?.[side] ?? "", onkeydown: (e: Event) => { typing = true; if ((e as KeyboardEvent).key === "Enter") hear(); }, onpointerdown: () => { typing = false; }, onchange: () => { if (!typing) hear(); }, onblur: hear });
+      return el("label", { class: "day" }, el("span", { class: "sub" }, label), box);
+    };
+    return [
+      choose(name, [...about.spans.map((s) => ({ label: s.label, value: s.span as ReportSpan | null })), { label: say("Other dates…"), value: null }], (v) => (v === null ? !!days : v === now), (v) => {
+        const at = about.daysOf(now);
+        pick(v ?? `${at.from}..${at.to}`);
+      }),
+      ...(days ? [day(say("From"), "from"), day(say("To"), "to")] : []),
+    ];
+  };
 
   // ---- the window
 
@@ -581,12 +609,13 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       : shares() ? say("Only you see this report.") : "";
     const text = `${spanWords(report.span)}. ${old > 0 ? `${report.without ? say("Without archived") : say("With archived ({0})", num(old))}. ` : ""}${new Date().toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}`;
     const file = `${cfg.app} ${report.title}`;
+    const [time, ...days] = timeOf(say("Time"), report.span, (v) => { span = v; view(); });
     show("view", one ? report.title : say("Reports"), [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       trouble && el("p", { class: "bad", role: "alert" }, trouble),
       el("div", { class: "picks" },
         kept.length > 0 && choose(say("Report"), names, (v) => v === at, (v) => { at = v; span = without = null; view(); }),
-        choose(say("Time"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { span = v; view(); }),
+        time, days.length > 0 && el("div", { class: "days" }, ...days),
         old > 0 && archivedOnes(report, old, (v) => { without = v; view(); }),
         button(say("New report"), () => begin({ title: "", span: report.span, parts: [], ...(report.without ? { without: true } : {}) }))),
       el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true, which), all.length === 0 && el("p", { class: "sub" }, say("There is nothing in this report that the app still keeps."))),
@@ -683,12 +712,17 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       view(m.shared && !kept.find((k) => k.id === id)?.waiting ? say(some() ? "Saved. Everyone who can see these records sees it." : "Saved. Everyone in {0} sees it.", place()) : say("Saved."));
     };
     const go = button(say("Save"), keep, "go");
+    const [time, ...days] = timeOf(say("Time it starts with"), report.span, (v) => {
+      const had = !!about.own(report.span);
+      report.span = v;
+      if (had !== !!about.own(v)) edit();
+    });
     show("edit", say(m.was ? "Change the report" : "New report"), [
       problem && el("p", { class: "bad", role: "alert" }, problem),
       word && el("p", { role: "status" }, word),
       el("div", { class: "two" },
         labelled(say("Name"), title),
-        labelled(say("Time it starts with"), choose(say("Time it starts with"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { report.span = v; })),
+        labelled(say("Time it starts with"), time as HTMLElement), ...days,
         about.archived(report, io.rows) > 0 && labelled(say("Archived"), archivedOnes(report, about.archived(report, io.rows), (v) => { leaveOut(report, v); })),
         shared && labelled(say("Who sees it"), choose(say("Who sees it"), [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: readers(), value: true }] : []), { label: say("Only me"), value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
       el("section", {}, el("h3", {}, say("What it shows")),
@@ -818,8 +852,8 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       due = null;
       if (!dialog.open) return;
       if (shares() !== heard && shares()) void readAll();
-      // While a list of choices is open it would close under the person's hand.
-      if (shadow.activeElement?.tagName === "SELECT") return;
+      // While a list of choices is open it would close under the person's hand, and so would a day that is being typed.
+      if (typing || shadow.activeElement?.matches("select")) return;
       if (screen === "view") view();
       else if (screen === "part") again();
       else if (screen === "those") those();

@@ -44,6 +44,22 @@ describe("working a report out", () => {
     expect(about.listed(part({ of: "hours" }), about.behind(days.rows[1] ?? {})).map((x) => [x.name, x.value, x.day])).toEqual([["v10", 10, "December 2, 2026"], ["v7", 7, "December 2, 2026"], ["v4", 4, "December 2, 2026"], ["v1", 1, "December 2, 2026"]]);
   });
 
+  it("takes the quarter, last year and two days of one's own, and says how it compares with the time before", () => {
+    const from = rows([visit("a", { day: "2025-02-01" }), visit("b", { day: "2025-11-30" }), visit("c", { day: "2026-07-01" }), visit("d", { day: "2026-09-30" }), visit("e", { day: "2026-10-01" }), visit("f", { day: "2024-12-31" }), visit("g")]);
+    const all = (span: Report["span"], now = NOW) => { const r = about.result(part(), span, from, now); return [r.total, r.change]; };
+    expect([all("quarter"), all("lastquarter"), all("lastyear")]).toEqual([[1, undefined], [2, "2 more than the quarter before"], [2, "1 more than the year before"]]);
+    // On New Year's Day the year that just ended is still a press away.
+    expect([all("year", new Date(2027, 0, 1)), all("lastyear", new Date(2027, 0, 1)), all("lastquarter", new Date(2027, 0, 1))]).toEqual([[0, undefined], [3, "1 more than the year before"], [1, "1 fewer than the quarter before"]]);
+    expect([all("2026-07-01..2026-09-30"), all("2026-09-30..2026-07-01"), all("2026-10-01..2026-10-01")]).toEqual([[2, "2 more than the 92 days before"], [2, "2 more than the 92 days before"], [1, "The same as the day before"]]);
+    // One side left open, and what has no day is left out and said.
+    expect([all("2026-07-01.."), all("..2025-02-01")]).toEqual([[3, undefined], [2, undefined]]);
+    expect(about.result(part(), "2026-07-01..", from, NOW).notes).toEqual(["1 without a day is left out."]);
+    const drawn = about.result(part({ by: "day", per: "month", look: "line" }), "..2025-02-28", from, NOW);
+    expect(drawn.rows.map((x) => x.value)).toEqual([1, 0, 1]);
+    expect([about.spanWords("2026-01-01..2026-03-31"), about.spanWords("2026-01-01.."), about.spanWords("lastyear")]).toEqual(["January 1, 2026 – March 31, 2026", "January 1, 2026 – …", "Last year"]);
+    expect(["2026-01-01..2026-03-31", "lastyear", "someday", "2026-01-01"].map((span) => about.read({ title: "x", span, parts: [] })?.span)).toEqual(["2026-01-01..2026-03-31", "lastyear", "all", "all"]);
+  });
+
   it("counts only those with any of several values, once each, and an app from before leaves such a part out", () => {
     const from = rows([visit("a", { status: "Done", tags: ["x", "y"] }), visit("b"), visit("c", { status: "Cancelled", tags: ["y"] })]);
     const open = part({ by: "status", look: "bars", only: about.onlyOf("status", ["planned", "done", "done"]) });

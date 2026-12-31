@@ -233,6 +233,31 @@ describe("reports of an app one person uses", () => {
     expect(copied).toEqual(["Stage\tDeals\nNew\t1\nWon\t2"]);
   });
 
+  it("are about days of one's own, which are kept with the report", async () => {
+    const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+    const { h } = await alone([deal("a", { createdAt: at(2024, 3, 1) }), deal("b", { createdAt: at(2024, 6, 1) }), deal("c", { createdAt: at(2025, 1, 1) })]);
+    const day = (name: string) => h.dialog().querySelector(`input[type=date][aria-label="${name}"]`) as HTMLInputElement;
+    const pick = (name: string, v: string) => { day(name).value = v; day(name).dispatchEvent(new Event("change")); };
+    await h.open();
+    expect(day("From")).toBeNull();
+    h.choose("Time", "Other dates…");
+    pick("From", "2024-04-01"); pick("To", "2024-12-31");
+    expect(h.figures()[0]?.[1]).toBe("1");
+    // Typed, a year goes through 0002: nothing is counted before the person is done.
+    day("From").dispatchEvent(new Event("keydown")); pick("From", "0202-04-01");
+    expect(h.figures()[0]?.[1]).toBe("1");
+    day("From").value = "2024-01-01"; day("From").dispatchEvent(new Event("blur"));
+    expect(h.figures()[0]?.[1]).toBe("2");
+    await h.press("Make your own from this");
+    expect([day("From").value, day("To").value]).toEqual(["2024-01-01", "2024-12-31"]);
+    pick("To", "2025-01-01"); h.name("Two years");
+    await h.press("Save"); await h.says("Saved.");
+    expect(h.kept()[0]).toMatchObject({ title: "Two years", span: "2024-01-01..2025-01-01" });
+    expect(h.figures()[0]?.[1]).toBe("3");
+    h.choose("Time", "All time");
+    expect(day("From")).toBeNull();
+  });
+
   it("are about several values at once, ticked, and stay that way", async () => {
     const three = TABLES.replace("New | Won", "New | Talking | Won | Lost");
     const more = { ...withApp(draftOf("focus"), { ...app, html: html.replace(TABLES, three) }), name: "Deals" };

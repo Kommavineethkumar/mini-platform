@@ -9,7 +9,8 @@ import type { Say } from "./say";
 export const REPORT_LIMITS = { reports: 40, parts: 12, title: 80, /** Bars in one chart; the rest is "Other". */ groups: 8, /** The same for shares of a whole. */ shares: 6, /** Points on one time line. */ bins: 60, /** Values one condition may name. */ any: 20 } as const;
 
 export type ReportLook = "figure" | "bars" | "split" | "line" | "table";
-export type ReportSpan = "all" | "week" | "days" | "month" | "last" | "year";
+/** The last kind is two days of the person's own, "2026-01-01..2026-03-31"; one side may be left open. An app from before this knows neither it nor the quarters and last year, and shows such a report for all time. */
+export type ReportSpan = "all" | "week" | "days" | "month" | "last" | "quarter" | "lastquarter" | "year" | "lastyear" | `${string}..${string}`;
 export type ReportPer = "day" | "week" | "month" | "year";
 
 export interface ReportPart {
@@ -99,8 +100,18 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     { span: "days", label: say("Last 30 days") },
     { span: "month", label: say("This month") },
     { span: "last", label: say("Last month") },
+    { span: "quarter", label: say("This quarter") },
+    { span: "lastquarter", label: say("Last quarter") },
     { span: "year", label: say("This year") },
+    { span: "lastyear", label: say("Last year") },
   ];
+  /** The two days of one that the person chose, "" for a side that is left open. Null: it is one of `SPANS`, or no span. */
+  const own = (span: unknown): { from: string; to: string } | null => {
+    const m = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(String(span));
+    if (!m) return null;
+    const [from, to] = [m[1] ?? "", m[2] ?? ""];
+    return from && to && from > to ? { from: to, to: from } : { from, to };
+  };
   const PERS: readonly ReportPer[] = ["day", "week", "month", "year"];
   const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   const num = (n: number) => plain.format(n);
@@ -141,7 +152,26 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     if (span === "days") return { from: plus(today, -29), to: today, was: { from: plus(today, -59), to: plus(today, -30), words: say("the 30 days before") } };
     if (span === "month") return { from: first(0), to: plus(first(-1), -1) };
     if (span === "last") return { from: first(1), to: plus(first(0), -1), was: { from: first(2), to: plus(first(1), -1), words: say("the month before") } };
-    return span === "year" ? { from: `${y}-01-01`, to: `${y}-12-31` } : null;
+    const q = m % 3;
+    if (span === "quarter") return { from: first(q), to: plus(first(q - 3), -1) };
+    if (span === "lastquarter") return { from: first(q + 3), to: plus(first(q), -1), was: { from: first(q + 6), to: plus(first(q + 3), -1), words: say("the quarter before") } };
+    if (span === "lastyear") return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31`, was: { from: `${y - 2}-01-01`, to: `${y - 2}-12-31`, words: say("the year before") } };
+    if (span === "year") return { from: `${y}-01-01`, to: `${y}-12-31` };
+    const days = own(span);
+    if (!days || !(days.from || days.to)) return null;
+    if (!days.from || !days.to) return { from: days.from || "0000", to: days.to || "9999" };
+    const long = Math.round((dateOf(days.to).getTime() - dateOf(days.from).getTime()) / 86_400_000) + 1;
+    return { ...days, was: { from: plus(days.from, -long), to: plus(days.from, -1), words: long === 1 ? say("the day before") : say("the {0} days before", num(long)) } };
+  };
+  /** A span in words, for the page and the file. */
+  const spanWords = (span: ReportSpan): string => {
+    const days = own(span);
+    return days ? [days.from, days.to].map((d) => (d ? LONG.format(dateOf(d)) : "…")).join(" – ") : (SPANS.find((s) => s.span === span)?.label ?? "");
+  };
+  /** The first and last day of a span as they can be changed: of all time, the year so far. */
+  const daysOf = (span: ReportSpan, now = new Date()): { from: string; to: string } => {
+    const at = own(span) ?? range(span, now) ?? { from: `${now.getFullYear()}-01-01`, to: dayKey(now) };
+    return { from: at.from, to: at.to };
   };
 
   // ---- what can be chosen
@@ -221,7 +251,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       part.look = LOOKS.includes(g.look as ReportLook) && can.includes(g.look as ReportLook) ? (g.look as ReportLook) : (can[0] as ReportLook);
       parts.push(part);
     }
-    return { title: v.title.replace(/\s+/g, " ").trim().slice(0, limits.title) || say("Report"), span: SPANS.some((s) => s.span === v.span) ? (v.span as ReportSpan) : "all", parts, ...(v.without === true ? { without: true as const } : {}) };
+    return { title: v.title.replace(/\s+/g, " ").trim().slice(0, limits.title) || say("Report"), span: SPANS.some((s) => s.span === v.span) || own(v.span) ? (v.span as ReportSpan) : "all", parts, ...(v.without === true ? { without: true as const } : {}) };
   };
 
   // ---- working it out
@@ -418,7 +448,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const today = dayKey(now);
       const last = days[days.length - 1] ?? today;
       // Up to today, so that a quiet end shows, and further only where there is something.
-      const from = when ? when.from : (days[0] ?? today);
+      const from = when && when.from !== "0000" ? when.from : (days[0] ?? today);
       const to = when ? [when.to, [last, today].sort()[1] as string].sort()[0] as string : day === ADDED && today > last ? today : last;
       const long = Math.round((dateOf(to).getTime() - dateOf(from).getTime()) / 86_400_000) + 1;
       const per = part.per ?? (long <= 31 ? "day" : long <= 183 ? "week" : long <= 1100 ? "month" : "year");
@@ -562,5 +592,5 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   /** Archived records among what a report counts, whether it counts them or not. */
   const archived = (r: Report, rowsOf: RowsOf): number => [...new Set(r.parts.map((p) => p.table))].reduce((n, table) => n + rowsOf(table).filter((x) => tools.old(x)).length, 0);
 
-  return { read, result, behind: (row: object) => behind.get(row) ?? [], inside: (across: object, row: number, col: number) => inside.get(across)?.(row, col) ?? [], listed, tabbed, onlyOf, asked, valueWords, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
+  return { read, result, behind: (row: object) => behind.get(row) ?? [], inside: (across: object, row: number, col: number) => inside.get(across)?.(row, col) ?? [], listed, tabbed, onlyOf, asked, valueWords, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, own, spanWords, daysOf, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
 }

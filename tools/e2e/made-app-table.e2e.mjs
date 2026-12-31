@@ -208,6 +208,17 @@ try {
     await press("Add"); await frame().getByRole("textbox", { name: "Name" }).fill("Open work"); await press("Save"); await until("the report", () => frame().getByRole("button", { name: /^Deals by owner, New or Talking, Ben: 5/ }).count());
     await press("Close");
   });
+  await check("a report is about days of one's own, typed or picked", async () => {
+    await press("Reports"); await choose("Report", "By day"); await choose("Time", "Other dates…");
+    const day = (name) => frame().getByLabel(name, { exact: true });
+    await day("From").fill("2026-12-02");
+    await day("To").focus(); await view.keyboard.type("12042026"); await view.keyboard.press("Enter");
+    await until("three days of the chart", async () => (await frame().locator(".report svg[role=img]").getAttribute("aria-label")).startsWith("Deals by day: December 2, 2026 1, December 3, 2026 1, December 4, 2026 1"));
+    if (/December 5/.test(await frame().locator(".report svg[role=img]").getAttribute("aria-label"))) throw new Error("it goes on after the last day");
+    await picture("15-days");
+    await view.setViewportSize({ width: 360, height: 700 }); await picture("16-days-narrow"); await view.setViewportSize({ width: 1180, height: 800 });
+    await choose("Time", "Last year"); await says("Nothing to show for this time."); await press("Close");
+  });
   await check("nothing failed in the page", async () => { if (errors.length) throw new Error(errors.join("; ")); });
 } catch (e) {
   failed++;
