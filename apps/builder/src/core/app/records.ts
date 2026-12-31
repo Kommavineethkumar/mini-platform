@@ -592,7 +592,11 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       return words.slice(0, max);
     };
     if (f.type === "number") {
-      const n = typeof v === "number" ? v : Number(String(v).replace(/[\s,$€£₹]/g, ""));
+      let s = typeof v === "number" ? String(v) : String(v).replace(/[\s$€£₹]/g, "").replace(/^−/, "-");
+      const comma = s.lastIndexOf(",");
+      // "12,50" and "1.234,50" are written with a decimal comma. One comma before three digits parts thousands, as in "1,234", and so do several.
+      if (comma >= 0) s = comma > s.lastIndexOf(".") && s.indexOf(",") === comma && (s.includes(".") || !/^[-+]?[1-9]\d{0,2},\d{3}$/.test(s)) ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+      const n = s ? Number(s) : Number.NaN;
       if (!Number.isFinite(n)) throw new Error(`The ${name} must be a number.`);
       return n;
     }
