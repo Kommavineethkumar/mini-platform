@@ -72,12 +72,14 @@ const SELECTED_MAX = 100;
 export function openFind(view: EditorView): boolean {
   const { state } = view, { main } = state.selection, was = getSearchQuery(state), there = findingIn(view);
   openSearchPanel(view);
+  const field = view.dom.querySelector<HTMLInputElement>(".cm-search [name=search]");
+  if (!there) { field?.focus(); field?.select(); }
   if (there || main.empty) return true;
   const said = main.to - main.from > SELECTED_MAX ? "" : state.sliceDoc(main.from, main.to);
   const { caseSensitive, regexp, wholeWord, replace } = was;
   const words = !said || said.includes("\n") ? was.search : regexp ? said.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&") : said;
   view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: words, replace, caseSensitive, regexp, wholeWord, literal: !regexp })) });
-  view.dom.querySelector<HTMLInputElement>(".cm-search [name=search]")?.select();
+  field?.select();
   return true;
 }
 

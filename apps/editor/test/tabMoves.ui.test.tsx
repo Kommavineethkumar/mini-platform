@@ -114,6 +114,21 @@ it("Quick open begins with the file you were in before, so Enter goes back and f
   await vi.waitFor(() => expect(front()).toBe("a.txt"));
 });
 
+it("Mod+F opens the find bar from the file list and from Preview too", async () => {
+  await three();
+  const bar = () => root.querySelector<HTMLInputElement>(".cm-search [name=search]");
+  row("a.txt")?.focus();
+  await key(row("a.txt"), "f", { ctrlKey: true });
+  expect(bar()).toBeTruthy();
+  expect(document.activeElement).toBe(bar());
+  await key(bar(), "Escape");
+  expect(bar()).toBeNull();
+  await press([...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === "Preview"));
+  await key(root.querySelector(".ed-pane .md"), "f", { ctrlKey: true });
+  await vi.waitFor(() => expect(document.activeElement).toBe(bar()));
+  expect(view().dom.closest("[hidden]")).toBeNull();
+});
+
 it("moves a tab with the keyboard, says where it went, keeps the keyboard on it and remembers the order", async () => {
   await three();
   await key(view().contentDOM, "PageUp", { ctrlKey: true, shiftKey: true });
