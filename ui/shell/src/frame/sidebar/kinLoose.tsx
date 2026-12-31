@@ -97,6 +97,14 @@ export function undoNotNowLoose(id: string, label: string): void {
 /** The thread to pull for an offer: the anchor's (a stack's anchor is a live loose tab). */
 const pullKey = (t: LooseThread) => keyOf(t.anchor);
 
+/** The last sets worked out. The tray asks for the same ones three times in one drawing (the bar, the Tidy line and these lines). */
+let lastSets: { of: readonly unknown[]; sets: LooseThread[] } | undefined;
+function setsOf(loose: readonly SbEntry[]): LooseThread[] {
+  const of = [loose, entries.value, rooms.value, kinSeenNames.value];
+  if (!lastSets || of.some((x, i) => x !== lastSets?.of[i])) lastSets = { of, sets: looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value)) };
+  return lastSets.sets;
+}
+
 /**
  * The sets the offer lines show now: none with Kin off, and none the person said Not now to. The quiet Tidy offer
  * (TidyOffer.tsx) stays away while any of these shows, so the tray never carries two offers at once.
@@ -104,7 +112,7 @@ const pullKey = (t: LooseThread) => keyOf(t.anchor);
 export function shownLooseThreads(loose: readonly SbEntry[], given?: readonly LooseThread[]): readonly LooseThread[] {
   if (!labKin.value) return [];
   const hidden = looseNotNow.value;
-  return (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value))).filter((t) => !hidden.has(t.id));
+  return (given ?? setsOf(loose)).filter((t) => !hidden.has(t.id));
 }
 
 /**
