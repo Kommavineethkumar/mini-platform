@@ -91,6 +91,16 @@ it("shows every code from one call, copies one with a press, and moves with the 
   expect(mock.calls.length).toBe(2);
 });
 
+it("tells a screen reader the digits of each code, one by one, and the new ones when they change", async () => {
+  await start();
+  const said = () => [...host.querySelectorAll(".code-card")].map(c => document.getElementById(c.getAttribute("aria-describedby") ?? "")?.textContent);
+  expect(said()).toEqual(["0 0 3 4 5 6", "0 1 3 4 5 6"]);
+  await later(25_500);
+  expect(said()).toEqual(["1 0 3 4 5 6", "1 1 3 4 5 6"]);
+  await act(async () => { window.dispatchEvent(new Event("blur")); }); await later(AWAY_MS);
+  expect(host.querySelector(".code-card")?.hasAttribute("aria-describedby")).toBe(false);
+});
+
 it("covers the codes when the window was left for a while, and makes them again on the way back", async () => {
   await start();
   await act(async () => { window.dispatchEvent(new Event("blur")); }); await later(AWAY_MS - 1000);

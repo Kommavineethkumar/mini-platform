@@ -169,13 +169,15 @@ export function Codes({ draft, onDraft, items, logins, waitingOn, onCopy, onSaid
               <p class="code-broken">The saved setup key cannot be read. Set 2FA up again on the site, then add the new key.</p>
               <Button size="sm" kind="ghost" onClick={() => onOpen(item)}>Show login</Button></div>
               : <button type="button" class="code-card" data-soon={soon ? "" : undefined} data-fresh={fresh === item.id ? "" : undefined} disabled={!live && !covered} tabIndex={index === tabStop ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onKey}
-                aria-label={`Copy the 2FA code for ${item.name}${under ? `, ${under}` : ""}`} title="Copy" onClick={() => void copy(item)}>
+                aria-label={`Copy the 2FA code for ${item.name}${under ? `, ${under}` : ""}`} aria-describedby={live ? `code-said-${index}` : undefined} title="Copy" onClick={() => void copy(item)}>
                 <CardHead item={item} under={under} />
                 <span class="code-digits" aria-hidden={!live}>{live ? <span key={live.code} class="code-in">{grouped(live.code)}</span> : "••• •••"}</span>
                 <span class="code-foot">{copied === item.id ? <span class="code-copied"><Icon name="check" size={12} />Copied</span> : live ? <span>{left} s left</span> : <span>{covered ? "Hidden while you are away" : "…"}</span>}
                   {soon && live?.next && <span class="code-next">next {grouped(live.next)}</span>}</span>
                 {live && <span class="code-bar" aria-hidden="true"><Drain key={live.until} period={live.period} until={live.until} /></span>}
               </button>}
+            {/* The button's name takes the place of what stands in it, so the digits are told beside it, one by one. */}
+            {live && !broken && <span id={`code-said-${index}`} hidden>{[...live.code].join(" ")}</span>}
             {fresh === item.id && <p class="code-fresh" role="status">Type this code on the site to finish setting it up.</p>}
           </li>;
         })}</ul>
