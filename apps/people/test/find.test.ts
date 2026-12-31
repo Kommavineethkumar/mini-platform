@@ -14,6 +14,18 @@ const people = [
 const find = (q: string) => findPeople(people, q).map((p) => p.name);
 
 describe("findPeople", () => {
+  it("reads a card once, however many keys are typed, and a changed card again", () => {
+    let read = 0;
+    const card = (n: number, about: string): Contact => ({ ...person(`Asha ${n}`), get about() { read++; return about; } });
+    const some = [card(2, "Plays chess"), card(1, "Likes tea")];
+    for (const q of ["t", "te", "tea"]) findPeople(some, q);
+    expect(findPeople(some, "tea").map((p) => p.name)).toEqual(["Asha 1"]);
+    expect(findPeople(some, "").map((p) => p.name)).toEqual(["Asha 1", "Asha 2"]);
+    findPeople(some, "").reverse();
+    expect(findPeople(some, "asha").map((p) => p.name)).toEqual(["Asha 1", "Asha 2"]);
+    expect(read).toBe(2);
+    expect(findPeople([card(2, "Plays chess"), card(1, "Likes coffee")], "tea")).toEqual([]);
+  });
   it("gives everyone by name when nothing is typed", () => {
     expect(find("")).toEqual(["Asha Rao", "Ravi Ashworth", "Sunita Rao", "Tasha Bell", "Zoë Adams", "王小明"]);
     expect(find("  , ")).toHaveLength(6);
