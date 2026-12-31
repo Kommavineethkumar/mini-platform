@@ -554,6 +554,8 @@ pub struct HostState {
     pub ended_tasks: Mutex<HashSet<String>>,
     /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
     pub moving: crate::apps::migrate::Moving,
+    /// Apps that are being removed: nothing new starts for them (apps.rs, [`crate::apps::refuse_removed`]).
+    pub removing: Mutex<HashSet<String>>,
     /// The changes agent runs listed first, and what the person's one yes to each list still covers (together.rs).
     pub together: crate::together::Lists,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
