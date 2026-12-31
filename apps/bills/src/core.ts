@@ -574,11 +574,14 @@ function trimmed(b: Bill): Bill {
   return { ...b, log: Object.fromEntries(kept.map((d) => [d, b.log[d] ?? {}])), ...(b.manual !== undefined && b.manual < first ? { manual: first } : {}) };
 }
 
-export interface PaidInput { date?: string; amount?: number | string; paid?: boolean }
+export interface PaidInput { date?: string; amount?: number | string; paid?: boolean; /** The day it was really paid, when that was not today. */ paidOn?: string }
 /** Marks payments as paid, writes down what one came to, or takes the mark away. Without a day it means all that wait, else the next one. */
 export function payBill(b: Bill, i: PaidInput, cash: Cash, today: string): { bill: Bill; dates: string[] } {
   const paid = i.paid === undefined ? true : flag(i.paid, "“paid”"), amount = i.amount === undefined ? undefined : parseAmount(i.amount, cash);
   if (b.manual === undefined && amount === undefined) throw problem(`“${b.name}” is paid by itself, so there is nothing to mark. To mark it by hand, turn on “I pay this myself” for it.`, "conflict");
+  const on = i.paidOn === undefined ? undefined : givenDay(i.paidOn, "The day it was paid");
+  if (on !== undefined && !paid) throw problem("A payment that is not paid has no day it was paid on.");
+  if (on !== undefined && on > today) throw problem("The day it was paid can not be a day to come.");
   let dates: string[];
   if (i.date !== undefined) {
     const date = givenDay(i.date, "The day of the payment");
@@ -590,10 +593,11 @@ export function payBill(b: Bill, i: PaidInput, cash: Cash, today: string): { bil
   if (!dates.length) dates = [nextPayment(b, today)?.date ?? ""].filter(Boolean);
   if (!dates.length) throw problem(`“${b.name}” has no payment to mark.`, "not_found");
   if (amount !== undefined && dates.length > 1) throw problem(`${dates.length} payments of “${b.name}” wait. Say which day the amount is for.`);
+  if (on !== undefined && dates.some((d) => !byHand(b, d))) throw problem(`That payment of “${b.name}” is from when it was paid by itself, on its own day.`, "conflict");
   const log = { ...b.log };
   for (const date of dates) {
     const { paid: was, ...rest } = log[date] ?? {};
-    const entry = { ...rest, ...(amount === undefined ? {} : { amount }), ...(paid && byHand(b, date) ? { paid: was ?? today } : {}) };
+    const entry = { ...rest, ...(amount === undefined ? {} : { amount }), ...(paid && byHand(b, date) ? { paid: on ?? was ?? today } : {}) };
     if (Object.keys(entry).length) log[date] = entry; else delete log[date];
   }
   return { bill: trimmed({ ...b, log }), dates };

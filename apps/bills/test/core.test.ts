@@ -340,6 +340,19 @@ describe("cancelling in time", () => {
   });
 });
 
+it("keeps the day a payment was really paid, over a new year too", () => {
+  const b = make({ next: "2026-12-05", payMyself: true }, "2026-12-01"), jan = "2027-01-03";
+  const paid = payBill(b, { date: "2026-12-05", paidOn: "2026-12-31" }, INR, jan).bill;
+  expect(paid.log["2026-12-05"]).toEqual({ paid: "2026-12-31" });
+  expect([billPage(paid, INR, jan).thisYear.count, billPage(payBill(b, {}, INR, jan).bill, INR, jan).thisYear.count]).toEqual([0, 1]);
+  // Said afterwards, and kept when only the amount is put right.
+  const later = payBill(payBill(b, {}, INR, jan).bill, { date: "2026-12-05", paidOn: "2026-12-30" }, INR, jan).bill;
+  expect(payBill(later, { date: "2026-12-05", amount: 90 }, INR, jan).bill.log["2026-12-05"]).toEqual({ paid: "2026-12-30", amount: 9000 });
+  expect(() => payBill(b, { paidOn: "2027-01-04" }, INR, jan)).toThrow("can not be a day to come");
+  expect(() => payBill(b, { paidOn: "2027-02-30" }, INR, jan)).toThrow("must be a real day");
+  expect(() => payBill(b, { date: "2026-12-05", paid: false, paidOn: jan }, INR, jan)).toThrow("not paid has no day");
+  expect(() => payBill(make({}, TODAY), { amount: 5, paidOn: TODAY }, INR, TODAY)).toThrow("paid by itself");
+});
 it("counts what was paid by hand in the year it was paid in, once", () => {
   let b = make({ next: "2026-12-05", payMyself: true }, "2026-12-01");
   // December's is paid late, in January; January's was paid early, in December.

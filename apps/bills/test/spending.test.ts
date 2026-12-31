@@ -54,6 +54,17 @@ describe("a bill paid by hand", () => {
     expect((await undo(mine.undo)).message).toBe("Rent is as it was before. It is in Spending again too.");
     expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
   });
+  it("moves there to the day it was really paid, and back with Undo", async () => {
+    const id = await rent();
+    await run("bills.paid.v1", { id }); await put(id);
+    const moved = await run("bills.paid.v1", { id, date: "2026-12-20", paidOn: "2026-12-21" });
+    expect(moved.message).toBe("Marked as paid: Rent, the payment of 20 Dec, paid on 21 Dec. Spending is changed too.");
+    expect(await spending.rows()).toEqual(["2026-12-21 Rent 25000 Bills"]);
+    await undo(moved.undo);
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+    // The same day again changes nothing.
+    expect((await run("bills.paid.v1", { id, date: "2026-12-20", paidOn: "2026-12-24" })).undo).toBeNull();
+  });
   it("is not said to be taken out when it was not there", async () => {
     const id = await rent();
     await run("bills.paid.v1", { id });
