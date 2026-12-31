@@ -1426,7 +1426,7 @@ export function App() {
             : <EmptyPanel size="compact" icon="shield" title="No logins to check yet" body="Save a login, or import the ones your browser keeps, and see here how strong each password is." action={{ label: "Import passwords from a browser", icon: "upload", onClick: () => openPanel("import") }} secondary={{ label: "New item", icon: "plus", onClick: () => startCreate() }} />}
           foot={<FineList logins={fine} ratings={health?.ratings ?? new Map()} open={tidyPlace.fine} shown={tidyPlace.more.get("fine") ?? PAGE} onToggle={open => setTidyPlace(place => ({ ...place, fine: open }))}
             onMore={() => setTidyPlace(place => ({ ...place, more: new Map([...place.more, ["fine", (place.more.get("fine") ?? PAGE) + PAGE]]) }))} onShow={item => { setPanel(null); setDetail(item); fromTidy.current = item.id; }} />} />}
-        {binning && <Bin waitingOn={waitingOn} onSaid={setSaid} onRestored={() => { tellOthers(); return refresh(); }} onClose={() => setPanel(null)} />}
+        {binning && <Bin waitingOn={waitingOn} onSaid={setSaid} onRestored={() => { tellOthers(); return refresh(); }} onMoved={() => refresh()} onClose={() => setPanel(null)} />}
         {panel === "codes" && vault.status === "unlocked" && <Codes draft={codeDraft} onDraft={setCodeDraft} items={coded} logins={logins} waitingOn={waitingOn} onCopy={copyAndReport} onSaid={setSaid} onOpen={item => { setPanel(null); setDetail(item); }}
           onCreate={start => { startCreate(start); setNewKind("login"); }} onSaved={() => { tellOthers(); return refresh(); }} onClose={() => setPanel(null)} />}
         {panel === "tags" && vault.status === "unlocked" && <Tags tags={tags} onShow={showTag} onRename={renameTag} onClose={() => setPanel(null)} />}
