@@ -7,7 +7,7 @@ import { call, copyText, words } from "./api";
 import { CompareView } from "./later";
 import { type Choosing, NOT_CHOOSING } from "./CompareView";
 import { change, type Group, type Step, STEPS_MAX, stepTitle, TOOLS } from "./core";
-import { charactersOf, count, counted, linesLeft, num, readingTime, wordsOf } from "./count";
+import { charactersOf, count, counted, linesLeft, notSpaces, num, readingTime, wordsOf } from "./count";
 import { stepKeys, useChanged, useSwapped } from "./motion";
 import { NameDialog, SetsDialog } from "./SetDialogs";
 import { nameFor, sameSteps, type StepSet, stepsLine } from "./sets";
@@ -195,6 +195,7 @@ export function App() {
                   <Disclosure title="Full count">
                     <dl>
                       <div><dt>Characters</dt><dd>{num(counts.characters)}</dd></div>
+                      <div><dt>Without spaces</dt><dd>{num(notSpaces(text, counts.characters))}</dd></div>
                       <div><dt>Sentences</dt><dd>{num(counts.sentences)}</dd></div>
                       <div><dt>Lines</dt><dd>{num(counts.lines)}</dd></div>
                       {counts.longest.length > 0 && <div><dt>Longest words</dt><dd dir="auto">{counts.longest.join(", ")}</dd></div>}

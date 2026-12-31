@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compare, comparedLine } from "../src/compare";
-import { applyStep, change, howMany, plainOrder, type Step, type StepName, stepProblem, stepTitle, TOOLS } from "../src/core";
-import { charactersOf, count, countLine, readingTime, sentencesOf, wordsOf } from "../src/count";
+import { applyStep, change, finder, howMany, plainOrder, type Step, type StepName, stepProblem, stepTitle, TOOLS } from "../src/core";
+import { charactersOf, count, countLine, linesLeft, notSpaces, readingTime, sentencesOf, wordsOf } from "../src/count";
 
 const run = (name: StepName, text: string, more: Partial<Step> = {}) => applyStep(text, { do: name, ...more }, "en");
 afterEach(() => vi.unstubAllGlobals());
@@ -43,6 +43,10 @@ describe("lines", () => {
     vi.stubGlobal("Intl", undefined);
     expect(applyStep("b2\na\nb10", { do: "sort" })).toBe("a\nb2\nb10");
   });
+  it("sorts lines that are only numbers by their value, also below zero", () => {
+    expect(run("sort", "-5\n3\n1,250\n-10\n1.5\n1.25\n−7")).toBe("-10\n−7\n-5\n1.25\n1.5\n3\n1,250");
+    expect(run("sort", "1.10 b\n1.9 a")).toBe("1.9 a\n1.10 b"); // a chapter, not a sum
+  });
   it("removes repeated lines, keeps the first and the empty lines", () => {
     expect(run("unique", "milk\n\nBread\nmilk \n\ncafe\u0301\ncafé")).toBe("milk\n\nBread\n\ncafe\u0301");
   });
@@ -57,6 +61,10 @@ describe("lines", () => {
     expect(run("number", "a\n\n b")).toBe("1. a\n\n2. b");
     expect(run("unmark", run("number", "a\n".repeat(12_000)))).toBe("a\n".repeat(12_000));
     expect(run("unmark", "1. a\n2) b\n- c\n• d\n१. e\n3.5 kg\n-5 degrees")).toBe("a\nb\nc\nd\ne\n3.5 kg\n-5 degrees");
+  });
+  it("takes off the marks that Google Docs, Word and slides copy along", () => {
+    expect(run("unmark", "● one\n○ two\n■ three\n◦ four\n· five\n\uF0B7 six")).toBe("one\ntwo\nthree\nfour\nfive\nsix");
+    expect(run("join", "● one\ntwo\n● three")).toBe("● one two\n● three");
   });
   it("makes a comma list and back, also of lines that hold a comma", () => {
     expect(run("comma", "a\n b \n\nc,")).toBe("a, b, c");
@@ -108,6 +116,14 @@ describe("letters", () => {
     for (const s of ["sentence", "title", "upper", "lower", "unique"] as const) expect(run(s, long)).toBe(long);
     expect(performance.now() - from).toBeLessThan(5000); // a few milliseconds alone; a slip to squared time takes minutes
   });
+  it("leaves no stray dot of a Turkish İ behind in another language, and keeps the İ a word begins with", () => {
+    expect(run("lower", "İSTANBUL")).toBe("istanbul"); expect(run("sentence", "İSTANBUL. İZMİR")).toBe("İstanbul. İzmir"); expect(run("title", "I\u0307ZMI\u0307R")).toBe("İzmir");
+    expect(applyStep("İZMİR IŞIK", { do: "lower" }, "tr")).toBe("izmir ışık"); expect(applyStep("izmir ışık", { do: "title" }, "tr")).toBe("İzmir Işık");
+    expect("İstanbul, istanbul, I\u0307STANBUL".match(finder("istanbul", true))).toHaveLength(3); expect("naïf".match(finder("nai"))).toBeNull();
+  });
+  it("writes no capital in the middle of Georgian, which has them for whole words only", () => {
+    expect(run("sentence", "ეს არის. მეორე")).toBe("ეს არის. მეორე"); expect(run("title", "ეს არის")).toBe("ეს არის");
+  });
   it("changes capitals in the person's language and leaves other scripts alone", () => {
     expect(applyStep("iş", { do: "upper" }, "tr")).toBe("İŞ");
     expect(run("upper", "straße नमस्ते வணக்கம் 🙂")).toBe("STRASSE नमस्ते வணக்கம் 🙂");
@@ -136,6 +152,10 @@ describe("find and replace", () => {
 describe("steps", () => {
   it("runs each on what the one before made, and reads line breaks from Windows", () => {
     expect(change("  b\r\na \r\nb", [{ do: "spaces" }, { do: "sort" }, { do: "unique" }, { do: "comma" }])).toBe("a, b");
+  });
+  it("takes the line ends of slides, PDFs and chats for line ends", () => {
+    expect(change("c\u2028a\u000bb", [{ do: "sort" }])).toBe("a\nb\nc"); expect(change("a  \u2029b", [{ do: "spaces" }])).toBe("a\nb");
+    expect(count("a\u2028b").lines).toBe(2); expect(linesLeft("a\u2028b", "a")).toBe("1 line, 1 fewer");
   });
   it("says each step in words and what is wrong with one", () => {
     for (const t of Object.values(TOOLS).flat()) expect(stepTitle({ do: t.do })).toBe(t.title);
@@ -169,6 +189,13 @@ describe("count", () => {
     vi.stubGlobal("Intl", {});
     expect(charactersOf(seen)).toBe(5);
     expect(wordsOf("你好 world")).toEqual(["你", "好", "world"]);
+  });
+  it("counts the characters without spaces too", () => {
+    const of = (t: string) => notSpaces(t, count(t).characters);
+    expect([of("a b\r\nc"), of("👍🏽 é\u00a0e\u0301"), of("")]).toEqual([3, 3, 0]);
+  });
+  it("takes accents and vowel signs for no letters when it looks for the longest words", () => {
+    expect(count("e\u0301e\u0301e\u0301e\u0301 abcdef éééé").longest).toEqual(["abcdef", "e\u0301e\u0301e\u0301e\u0301"]);
   });
   it("says how long it takes to read", () => {
     expect(readingTime(count(""))).toBe("nothing to read");
@@ -205,6 +232,10 @@ describe("compare", () => {
   it("says when nothing or only a mark differs", () => {
     expect(comparedLine(compare("same", "same"))).toBe("The two texts are the same");
     expect(comparedLine(compare("same.", "same!"))).toBe("Only spaces or marks differ");
+  });
+  it("takes a word for the same however its accent is stored", () => {
+    expect(comparedLine(compare("cafe\u0301 au lait", "café au lait"))).toBe("The two texts are the same");
+    expect(compare("un cafe\u0301 noir", "mon café blanc")).toMatchObject({ added: 2, removed: 2 });
   });
   it("shows texts with nothing in common as one change, without a long wait", () => {
     const a = Array.from({ length: 6000 }, (_, i) => `a${i}`).join(" "), b = Array.from({ length: 6000 }, (_, i) => `b${i}`).join("\n");
