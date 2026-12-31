@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dueText, isDay, overdueText } from "../src/days";
 import { byUrgency, readInvoice, readRows, type Row, stateOf, waitingOf } from "../src/invoice";
-import { after, freeFrom, inYear, nextAfter, onDay } from "../src/numbers";
+import { after, freeFrom, inYear, nextAfter, onDay, upcomingOn } from "../src/numbers";
 import { breakRows, paperHtml, paperName, paperPage } from "../src/paper";
 import { invoiceText, overdueSum, plainWriter, reminderText, type Sheet, standsText, waitingText } from "../src/words";
 import { entriesOf, yearCsv, yearsOf, yearSums } from "../src/year";
@@ -26,6 +26,14 @@ describe("numbers", () => {
     expect(["7/2026", "FV 09-2026", "INV/012/2026-27", "2026-2030", "2026/7", "5-2026-26", "5-2026-27", "R2/2019"].map(after)).toEqual(["8/2026", "FV 10-2026", "INV/013/2026-27", "2026-2031", "2026/8", "5-2026-27", "5-2026-28", "R2/2020"]);
     expect([onDay("41/2026", "2027-01-02", "PLN"), onDay("041/2026-27", "2027-01-02", "INR"), onDay("041/2026-27", "2027-04-01", "INR")]).toEqual(["01/2027", "041/2026-27", "001/2027-28"]);
     expect([nextAfter("7/2026", "2026-001", true), nextAfter("12/2026", "8/2026", false), nextAfter("12/2025", "8/2026", false)]).toEqual(["8/2026", "13/2026", "8/2026"]);
+  });
+  it("gives one of an earlier day a number of its own year", () => {
+    const on = (next: string, day: string, today: string, used: string[], money = "EUR") => upcomingOn(next, day, today, money, new Set(used));
+    // The new year has not begun to count, or it has.
+    expect([on("2026-041", "2026-12-31", "2027-01-02", ["2026-040"]), on("2027-003", "2026-12-31", "2027-01-08", ["2026-040", "2026-007", "2027-002"])]).toEqual(["2026-041", "2026-041"]);
+    expect([on("03/2027", "2026-12-31", "2027-01-08", ["12/2026"]), on("2027-28/004", "2027-03-31", "2027-04-09", ["2026-27/009"], "INR")]).toEqual(["13/2026", "2026-27/010"]);
+    // No year in it, none of that year, or a day of this one.
+    expect([on("INV-041", "2026-12-31", "2027-01-02", []), on("2027-003", "2026-12-31", "2027-01-08", ["2027-002"]), on("2026-041", "2027-01-01", "2027-01-02", ["2026-040"]), on("2026-041", "2026-12-31", "2026-12-31", [])]).toEqual(["INV-041", "2027-003", "2027-001", "2026-041"]);
   });
   it("skips what is used, however it was typed", () => { expect(freeFrom("INV-1", new Set(["inv-1", "inv-2"]))).toBe("INV-3"); });
   it("follows a higher number of the same row, and lets a stranger pass", () => {

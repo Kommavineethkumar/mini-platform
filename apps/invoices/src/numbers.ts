@@ -76,6 +76,25 @@ export function upcoming(next: string, day: string, currency: string, used: Read
   return freeFrom(recounted(start, () => most + 1n), used);
 }
 
+/**
+ * What one of an earlier `day` gets, made on `today`: a draft of 31 December that is made in January still goes on from the numbers of its
+ * own year, also once the new year has begun to count. Without any number of that year it is one of today's.
+ */
+export function upcomingOn(next: string, day: string, today: string, currency: string, used: ReadonlySet<string>): string {
+  const now = upcoming(next, today, currency, used);
+  if (day >= today || onDay(next, day, currency) !== next) return now;
+  // Not moved on yet: `next` is of that year, or has none.
+  if (onDay(next, today, currency) !== next) return freeFrom(next, used);
+  const two = OVER_TWO.exec(next), last = two?.[3] ?? "", one = YEAR.exec(next), year = Number(day.slice(0, 4)), overTwo = !!two && follows(two[1] ?? "", last) && !isCount(next, two.index + two[0].length - last.length);
+  const starts = overTwo && Number(day.slice(5, 7)) < (FROM_JULY.has(currency) ? 7 : 4) ? year - 1 : year;
+  if (!one || isCount(next, one.index) || Number(one[1]) <= starts) return now;
+  const was = overTwo ? next.replace(OVER_TWO, `${starts}${two?.[2]}${String(starts + 1).slice(-last.length)}`) : next.replace(YEAR, String(starts)), { look } = partsOf(was);
+  let most: bigint | null = null;
+  for (const u of used) { const p = canCount(u) ? partsOf(u) : null; if (p?.look === look && (most === null || p.count > most)) most = p.count; }
+  const highest = most;
+  return highest === null ? now : freeFrom(recounted(was, () => highest + 1n), used);
+}
+
 /** What comes after `given` was used: one further in the same row, else `next` as it was. The very first invoice sets the row. */
 export function nextAfter(given: string, next: string, first: boolean): string {
   if (!canCount(given)) return next;

@@ -88,6 +88,15 @@ describe("making drafts", () => {
     expect((await list()).repeats).toEqual([]);
     expect((await run("invoices.setup.v1", {})).clients).toEqual([]);
   });
+  it("numbers a draft of the year that ended in that year, though it is made in January", async () => {
+    await run("invoices.create.v1", { client: "Ada", lines: LINES });
+    await save({ first: "2026-12-31" });
+    day(2027, 1, 31);
+    expect((await make()).made.map((m) => [m.date, m.number])).toEqual([["2026-12-31", "2026-002"], ["2027-01-31", "2027-001"]]);
+    // The new year counts already: one of the old year goes on there all the same.
+    expect((await save({ client: "Bo", first: "2026-12-30", endAfter: 1 })).made.map((m) => m.number)).toEqual(["2026-003"]);
+    expect((await run("invoices.create.v1", { client: "Ada", lines: LINES })).invoice.number).toBe("2027-002");
+  });
   it("offers nothing to take back when the missed dates were made from another window meanwhile", async () => {
     const r = await save({ unit: "week" });
     day(2027, 3, 20);
