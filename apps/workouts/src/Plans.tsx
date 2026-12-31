@@ -68,7 +68,7 @@ let keys = 0;
 
 export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: PlanDraft; onSaved: () => void; onBack: () => void }) {
   const first = useMemo(() => ({ name: plan.name, rows: plan.exercises.map(({ sets, each, ...e }): Row => { const text = written(e, each, desk); return { key: ++keys, e, sets: sets ? String(sets) : "", each: text, metres: metresFor(e.id, each ? [each] : []), ...(each ? { was: { text, each } } : {}) }; }) }), []);
-  const [form, setForm] = useState(first), [picking, setPicking] = useState(false), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [problem, setProblem] = useState<{ name?: string; row?: number; text?: string }>({});
+  const [form, setForm] = useState(first), [picking, setPicking] = useState(false), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [problem, setProblem] = useState<{ name?: string; row?: number; /** Which box of the row. */ box?: "sets" | "each"; text?: string }>({});
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   useListMotion(box, form.rows.map((r) => String(r.key)));
@@ -96,7 +96,7 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
     const exercises: { id: string; sets?: number; each?: SetVals }[] = [];
     for (const r of form.rows) {
       const got = readRow(r, desk);
-      if (typeof got === "string") { setProblem({ row: r.key, text: got }); box.current?.querySelector<HTMLElement>(`[data-row="${r.key}"] input`)?.focus(); return; }
+      if ("wrong" in got) { setProblem({ row: r.key, box: got.wrong, text: got.text }); box.current?.querySelector<HTMLElement>(`[data-row="${r.key}"] [data-box="${got.wrong}"]`)?.focus(); return; }
       exercises.push({ id: r.e.id, ...got });
     }
     setBusy(true);
@@ -123,19 +123,20 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
           <ul role="list" class="plan-rows">
             {form.rows.map((r, i) => {
               const { e } = r, label = e.kind === "time" ? "Time" : e.kind === "distance" ? `Distance (${r.metres ? "m" : desk.units.distance})` : "Reps";
+              const marks = (at: "sets" | "each") => ({ "data-box": at, ...(problem.row === r.key && problem.box === at ? { "aria-invalid": true, "aria-describedby": "plan-problem" } : {}) });
               return (
                 <li key={r.key} data-row={r.key} data-flip-key={String(r.key)}>
                   <span class="plan-name"><Words>{e.name}</Words></span>
                   <span class="plan-fields">
-                    {e.kind !== "distance" && <><input class="inp num" inputMode="numeric" autocomplete="off" aria-label={`Sets of ${e.name}`} placeholder="Sets" value={r.sets} onInput={(x) => set(r.key, { sets: x.currentTarget.value })} /><span aria-hidden="true" class="muted">×</span></>}
-                    <input class="inp num" inputMode={e.kind === "time" ? "text" : "decimal"} autocomplete="off" aria-label={`${label} of ${e.name}`} placeholder={label} value={r.each} onInput={(x) => set(r.key, { each: x.currentTarget.value })} />
+                    {e.kind !== "distance" && <><input class="inp num" inputMode="numeric" autocomplete="off" {...marks("sets")} aria-label={`Sets of ${e.name}`} placeholder="Sets" value={r.sets} onInput={(x) => set(r.key, { sets: x.currentTarget.value })} /><span aria-hidden="true" class="muted">×</span></>}
+                    <input class="inp num" inputMode={e.kind === "time" ? "text" : "decimal"} autocomplete="off" {...marks("each")} aria-label={`${label} of ${e.name}`} placeholder={label} value={r.each} onInput={(x) => set(r.key, { each: x.currentTarget.value })} />
                   </span>
                   <span class="plan-acts">
                     <IconButton icon="up" label={`Move ${e.name} up`} disabled={i === 0} onClick={() => move(i, -1)} />
                     <IconButton icon="down" label={`Move ${e.name} down`} disabled={i === form.rows.length - 1} onClick={() => move(i, 1)} />
                     <IconButton icon="x" label={`Take out ${e.name}`} onClick={() => takeOut(i, r)} />
                   </span>
-                  {problem.row === r.key && <p class="problem" role="alert"><Icon name="info" size={14} /> {problem.text}</p>}
+                  {problem.row === r.key && <p id="plan-problem" class="problem" role="alert"><Icon name="info" size={14} /> {problem.text}</p>}
                 </li>
               );
             })}
@@ -154,14 +155,14 @@ function written(e: Exercise, each: SetVals | undefined, desk: Desk): string {
   const s = shownIn(each, desk.units);
   return e.kind === "time" ? clock(s.seconds ?? 0) : String((e.kind === "distance" ? s.distance : s.reps) ?? "");
 }
-/** The row's target, or a sentence that says what cannot be read. */
-function readRow(r: Row, desk: Desk): Target | string {
+/** The row's target, or which of its boxes cannot be read and why. */
+function readRow(r: Row, desk: Desk): Target | { wrong: "sets" | "each"; text: string } {
   const sets = r.sets.trim() ? readNumber(r.sets) : null, out: Target = {}, { kind } = r.e;
-  if (r.sets.trim()) { if (!sets || !Number.isInteger(sets) || sets > SETS_MAX) return `Sets are a whole number up to ${SETS_MAX}.`; out.sets = sets; }
+  if (r.sets.trim()) { if (!sets || !Number.isInteger(sets) || sets > SETS_MAX) return { wrong: "sets", text: `Sets are a whole number up to ${SETS_MAX}.` }; out.sets = sets; }
   if (!r.each.trim()) return out;
   if (r.each === r.was?.text) return { ...out, each: r.was.each };
-  if (kind === "time") { const seconds = readTime(r.each, bareTime(kind)); if (!seconds) return "Write the time like 45 or 1:30."; return { ...out, each: { seconds } }; }
+  if (kind === "time") { const seconds = readTime(r.each, bareTime(kind)); if (!seconds) return { wrong: "each", text: "Write the time like 45 or 1:30." }; return { ...out, each: { seconds } }; }
   const n = readNumber(r.each), distanceUnit: AnyDistance = r.metres ? "m" : desk.units.distance;
-  if (kind === "distance") return n ? { ...out, each: { distance: n, distanceUnit } } : "Write the distance as a number, like 5.";
-  return n && Number.isInteger(n) ? { ...out, each: { reps: n } } : "Reps are a whole number, like 8.";
+  if (kind === "distance") return n ? { ...out, each: { distance: n, distanceUnit } } : { wrong: "each", text: "Write the distance as a number, like 5." };
+  return n && Number.isInteger(n) ? { ...out, each: { reps: n } } : { wrong: "each", text: "Reps are a whole number, like 8." };
 }
