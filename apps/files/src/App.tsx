@@ -208,10 +208,10 @@ async function quietly<T>(run: () => Promise<T> | undefined): Promise<T | undefi
 }
 
 /** Kind, size and language of a preview, in words. */
-const previewFacts = (p: Preview): string => [kindWord(p.kind), formatBytes(p.size), p.language].filter(Boolean).join(" · ");
+const previewFacts = (p: Preview): string => [kindWord(p.kind), formatBytes(p.size), p.language, p.older && "Older kind of text, only to read here"].filter(Boolean).join(" · ");
 
 /** What the editor holds: the file's own bytes. JSON and HTML previews are renderings of it, so they carry it separately. */
-const rawText = (p: Preview | null): string | undefined => p ? p.source ?? p.content : undefined;
+const rawText = (p: Preview | null): string | undefined => p && !p.older ? p.source ?? p.content : undefined;
 
 /**
  * Says what the list shows after it changed at the person's own doing: once per folder opened or search made, when it has

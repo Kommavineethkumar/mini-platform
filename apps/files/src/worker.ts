@@ -32,6 +32,7 @@ import { followCollection, followCollections } from "./collections/follow";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
 import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoFromTrash, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { oldText } from "./oldText";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { type TwoFoldersActions, twoFoldersActions } from "./twofolders/actions";
 import { type WordsActions, wordsActions } from "./words/readWords";
@@ -119,6 +120,14 @@ const hostPath = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
 const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?: string; size?: number; mtime?: number | null; readonly?: boolean }>("host.fs", "stat", { path: hostPath(path) });
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
+
+const NOT_UTF8 = /not valid UTF-8 text\b/i;
+/** What a file says that the host will not read as text, when it is text in an older form (oldText.ts). */
+async function readOldText(ctx: WorkerCtx, path: string): Promise<string | null> {
+  if (holdsNoWords(path) || wordsOutOfReach(path)) return null;
+  const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" });
+  return oldText(Uint8Array.from(atob(content), (c) => c.charCodeAt(0)));
+}
 
 /** Folders of a name search and how long it may take: it runs again as the person types, so it reads names only. */
 const MAX_NAME_FOLDERS = 1500, NAME_SEARCH_MS = 4000;
@@ -694,7 +703,12 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         if (!batch.length) break;
         const reads = await Promise.all(batch.map(async (item) => {
           try { return { item, content: (await readWire(ctx, item.rel)).content }; }
-          catch (error) { if (/not valid UTF-8 text\b/i.test(String((error as { message?: unknown } | null)?.message))) nameOnly++; else stopped = true; return null; }
+          catch (error) {
+            const old = NOT_UTF8.test(String((error as { message?: unknown } | null)?.message)) ? await readOldText(ctx, item.rel).catch(() => null) : undefined;
+            if (old) return { item, content: old };
+            if (old === undefined) stopped = true; else nameOnly++;
+            return null;
+          }
         }));
         for (const read of reads) {
           if (!read) continue;
@@ -739,6 +753,11 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       // A decode refusal is file information. A failed I/O operation must still be shown as a failed read with Retry.
       if ((failure?.code && failure.code !== "invalid_input") ||
           typeof failure?.message !== "string" || !/file is not valid UTF-8 text\b/i.test(failure.message)) throw error;
+      const old = await readOldText(ctx, path).catch(() => null);
+      if (old !== null) {
+        await recordRecent();
+        return { path, size, preview: { ...previewOf(path, old, size, maxBytes), older: true, hint: "This text is not UTF-8 (it is from an older program, or from Windows). It can be read here and not written: write what you change to a new file." } };
+      }
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },

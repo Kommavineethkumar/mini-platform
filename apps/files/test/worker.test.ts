@@ -25,7 +25,7 @@ function withUnavailableRecent(initial: Record<string, string>, refuse: "get" | 
 }
 
 it("can reopen and continue editing a valid file with a literal replacement character", async () => {
-  const { ctx, unreadable } = fakeCtx({ "draft.txt": "Before", "malformed.txt": "Fixture with invalid bytes" });
+  const { ctx, unreadable } = fakeCtx({ "draft.txt": "Before", "malformed.txt": "Fixture with invalid bytes\0" });
   unreadable.add("malformed.txt");
   const next = "A literal \uFFFD in the document";
   await expect(worker["files.write.v1"]({ path: "draft.txt", content: next, expectedRevision: contentHash("Before") }, ctx))
@@ -217,7 +217,7 @@ describe("Files actions", () => {
   });
 
   it("returns known Files matches but flags an unchecked file or vanished folder", async () => {
-    const { ctx, unreadable } = fakeCtx({ "docs/readable.txt": "A needle here.", "docs/unknown.txt": "A second needle." });
+    const { ctx, unreadable } = fakeCtx({ "docs/readable.txt": "A needle here.", "docs/unknown.txt": "\0 A second needle." });
     unreadable.add("docs/unknown.txt");
     const found = await worker["files.search.v1"]({ query: "needle", path: "docs" }, ctx);
     expect(found).toMatchObject({ results: [expect.objectContaining({ path: "docs/readable.txt" })], truncated: true });
@@ -472,9 +472,26 @@ describe("Files actions", () => {
   it("shows an image whose bytes are not valid text as an image, and other unreadable files as binary", async () => {
     const { ctx, files, unreadable } = fakeCtx();
     files.set("pic.png", { content: "x", kind: "file", mtime: 1 }); unreadable.add("pic.png");
-    files.set("blob.dat", { content: "x", kind: "file", mtime: 1 }); unreadable.add("blob.dat");
+    files.set("blob.dat", { content: "\0x", kind: "file", mtime: 1 }); unreadable.add("blob.dat");
     expect((await worker["files.read.v1"]({ path: "pic.png" }, ctx)).preview.kind).toBe("image");
     expect((await worker["files.read.v1"]({ path: "blob.dat" }, ctx)).preview.kind).toBe("binary");
+  });
+  it("reads and searches text from Windows that is not UTF-8, and never calls a program or a picture text", async () => {
+    const { ctx, files, unreadable } = fakeCtx();
+    const put = (path: string, raw: Buffer) => { files.set(path, { content: "", raw, kind: "file", mtime: 1 }); unreadable.add(path); };
+    put("kunden.csv", Buffer.from("Name;Stadt\r\nM\u00fcller;K\u00f6ln\r\n", "latin1"));
+    put("export.txt", Buffer.from("\ufeffM\u00fcller, K\u00f6ln", "utf16le"));
+    put("tool.bin", Buffer.from([0x4d, 0x5a, 0x90, 0, 3, 0xff, 0xfe]));
+    put("old.doc", Buffer.from("M\u00fcller", "latin1"));
+    const read = async (path: string) => worker["files.read.v1"]({ path }, ctx);
+    const table = await read("kunden.csv");
+    expect(table.preview).toMatchObject({ kind: "csv", older: true, rows: [["Name", "Stadt"], ["M\u00fcller", "K\u00f6ln"]] });
+    // No mark of its text: a guarded write must not take it for a file it can write over.
+    expect(table).not.toHaveProperty("revision");
+    expect((await read("export.txt")).preview).toMatchObject({ kind: "text", older: true, content: "M\u00fcller, K\u00f6ln" });
+    expect([(await read("tool.bin")).preview.kind, (await read("old.doc")).preview.kind]).toEqual(["binary", "binary"]);
+    const found = await worker["files.search.v1"]({ query: "k\u00f6ln" }, ctx);
+    expect(found.results.map((r) => [r.path, r.match])).toEqual([["kunden.csv", "text"], ["export.txt", "text"]]);
   });
   it("keeps the file's raw text next to the JSON and HTML renderings, so the editor never saves a rewrite", async () => {
     const raw = '{"a":1,\n"b":2}', html = "<h1>Hi</h1><script>x()</script>";
@@ -764,7 +781,7 @@ describe("searching by when a file was changed", () => {
 
 describe("Files search and what it could not read", () => {
   it("skips what holds no words, counts what it knows by name only, and leaves folders out unless asked", async () => {
-    const { ctx, unreadable } = fakeCtx({ "plans/a.txt": "x", "plan.png": "p", "b.zip": "z", "c.pdf": "p", "d.dat": "?", "big.txt": "y".repeat(100_001) });
+    const { ctx, unreadable } = fakeCtx({ "plans/a.txt": "x", "plan.png": "p", "b.zip": "z", "c.pdf": "p", "d.dat": "\0?", "big.txt": "y".repeat(100_001) });
     unreadable.add("d.dat");
     const found = await worker["files.search.v1"]({ query: "plan" }, ctx);
     expect(found).toMatchObject({ results: [{ path: "plan.png", mtime: 100 }], nameOnly: 3, stopped: false, truncated: true });
