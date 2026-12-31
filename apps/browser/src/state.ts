@@ -979,6 +979,17 @@ export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.w
 
 export const bookmarksRead = signal<{ workspace: string | undefined; kind: "loading" | "unavailable" }>();
 
+/**
+ * Show the list that was read or saved. Saving one bookmark reads all of them and hears of its own write right after, so only what
+ * differs is new: Bookmarks draws its rows, and the address bar looks at every address, once more for each object it has not seen.
+ */
+function showBookmarks(next: BookmarksState): BookmarksState {
+  const cur = bookmarks.peek(), items = same(next.items, cur.items), folders = same(next.folders, cur.folders);
+  if (items && folders) return cur;
+  bookmarks.value = { items: items ? cur.items : keepSame(cur.items, next.items), folders: folders ? cur.folders : keepSame(cur.folders, next.folders) };
+  return bookmarks.peek();
+}
+
 export function loadBookmarks() {
   const workspace = mini.context?.workspace;
   const pending = { workspace, kind: "loading" as const };
@@ -990,7 +1001,7 @@ export function loadBookmarks() {
       if (mini.context?.workspace !== workspace) return;
       const saved = raw === undefined ? emptyBookmarks() : readCompleteBookmarks(raw);
       if (!saved) throw new Error("Couldn’t read the complete saved bookmarks list.");
-      bookmarks.value = saved;
+      showBookmarks(saved);
     } catch (error) {
       if (bookmarksRead.peek() === pending && mini.context?.workspace === workspace) bookmarksRead.value = { workspace, kind: "unavailable" };
       throw error;
@@ -1018,8 +1029,7 @@ export function reconcileBookmarks(workspace: string | undefined, isCurrent: () 
           (bookmark.private !== undefined && bookmark.private !== true))) return;
       next = complete;
     }
-    bookmarks.value = next;
-    return next;
+    return showBookmarks(next);
   });
 }
 
@@ -1039,8 +1049,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
       const next = fn(cur);
       if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
       requireWorkspace();
-      bookmarks.value = next;
-      return next;
+      return showBookmarks(next);
     }
     throw new Error("Bookmarks kept changing while saving.");
   });
