@@ -88,6 +88,7 @@ it("is said in the words it is read back from", () => {
   expect(chore("every other Tuesday from 2027-01-06")).toMatchObject({ every: 2, fixed: { from: "2027-01-12" } });
   for (const [bad, says] of [["every week on the 3rd", "Say which day of the week"], ["every month on Monday", "Say which day of the month"], ["every 3 days on Monday", "Only a chore by the week or by the month"], ["every month on the 32nd", "Say which day of the month"]] as const) expect(() => parseRhythm(bad)).toThrow(says);
   expect(chore("every week")).not.toHaveProperty("fixed");
+  for (const bad of ["every Monday from 2027-02-31", "every month on the 3rd from 2027-13-01"]) expect(() => parseRhythm(bad)).toThrow("The day after “from” does not exist");
 });
 
 describe("shared with a team", () => {

@@ -280,6 +280,7 @@ const EVERY_DAY = /^every (?:(other|second) )?([a-z]+)$/;
 export function parseRhythm(v: unknown): { every: number; unit: Unit; fixed?: Fixed } {
   const all = /^(.*?)(?: on (.+?))?(?: from (\d{4}-\d{2}-\d{2}))?$/.exec(typeof v === "string" ? v.trim().toLowerCase().replace(/\s+/g, " ") : ""), [, often = "", on, from] = all ?? [];
   const weekly = EVERY_DAY.exec(often), named = !on && weekly ? readDayWords(weekly[2] ?? "", "week") : null, start = isDay(from) ? { from } : {};
+  if (from !== undefined && !isDay(from)) throw problem("The day after “from” does not exist. Write it like “every Monday from 2027-01-04”.");
   if (named) return { every: weekly?.[1] ? 2 : 1, unit: "week", fixed: { ...named, ...start } };
   const plain = plainRhythm(often);
   if (on === undefined) return plain;
