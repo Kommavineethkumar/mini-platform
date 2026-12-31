@@ -535,6 +535,19 @@ export class ReaderSession {
     return this.state;
   }
 
+  /** A slice of the open PDF could not be read: its file was changed, moved or deleted under it. The page is kept, and it can be opened again there. */
+  private lost(e: unknown) {
+    const { status, generation, page, name } = this.state, missing = (e as { code?: unknown } | null)?.code === "not_found", open = status === "ready";
+    if (open) {
+      this.flushSave(); // the state is still the open document
+      this.requestedPage = page;
+      this.failedWorkspaceRead = { generation, correctable: false, missing };
+    }
+    this.release(this.doc);
+    this.doc = null;
+    this.fail(open && !missing ? new Error(`Part of ${name} could not be read. Another program may have changed it. Open it again to go on at page ${page}.`) : e);
+  }
+
   /** The one place a document is destroyed: the next open waits for it (`load`), however it ended. */
   private release(doc: PdfDocument | null | undefined) {
     if (!doc) return;
@@ -571,7 +584,7 @@ export class ReaderSession {
     const stale = () => this.state.generation !== generation;
     if (stale()) return this.state;
     let doc: PdfDocument;
-    try { doc = await openPdf(this.source ?? this.whole!, password, (e) => { if (!stale()) { this.release(this.doc); this.doc = null; this.fail(e); } }); }
+    try { doc = await openPdf(this.source ?? this.whole!, password, (e) => { if (!stale()) this.lost(e); }); }
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
