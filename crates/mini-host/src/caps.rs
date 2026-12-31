@@ -398,8 +398,8 @@ async fn while_allowed(state: &S, app: &InstalledApp, cap: &str, op: &str, call:
         return call.await;
     }
     let mut taken = state.taken.subscribe();
-    let gone = || dispatch::grant_constraints(state, app, cap).err();
-    // Taken back since the check in `call_as`, before anybody was listening.
+    let gone = || apps::refuse_removed(state, app).err().or_else(|| dispatch::grant_constraints(state, app, cap).err());
+    // Taken back, or the app removed, since the check in `call_as`, before anybody was listening.
     if let Some(e) = gone() {
         return Err(e);
     }

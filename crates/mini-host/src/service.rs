@@ -1201,6 +1201,10 @@ async fn start(
         if gate.contains(app_id) {
             return Err(updating());
         }
+        // Or a removal: what is in `map` when it begins, it stops.
+        if let Some(st) = svcs.state.get().and_then(Weak::upgrade) {
+            crate::apps::refuse_removed_id(&st, app_id, None, "This app")?;
+        }
         let mut child = cmd.spawn().map_err(|e| MiniError::internal(format!("could not start `{command}`: {e}")))?;
         let pid = child.id();
         let (kill_tx, kill_rx) = oneshot::channel::<bool>();

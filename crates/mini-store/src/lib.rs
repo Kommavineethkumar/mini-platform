@@ -1840,6 +1840,15 @@ impl Store {
         Ok(raw.into_iter().filter_map(Self::readable_app).collect())
     }
 
+    /// Whether the install of `id` in `scope` (None: any install of it) is still there.
+    pub fn app_installed(&self, id: &str, scope: Option<&Scope>) -> MiniResult<bool> {
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT 1 FROM apps WHERE id = ?1 AND (?2 IS NULL OR (scope_kind = ?2 AND scope_id = ?3))")
+            .map_err(db_err)?;
+        st.exists(params![id, scope.map(|s| scope_kind_str(s.kind)), scope.and_then(|s| s.id.as_deref()).unwrap_or("")]).map_err(db_err)
+    }
+
     pub fn app_get(&self, id: &str, scope: &Scope) -> MiniResult<Option<InstalledApp>> {
         let raw = {
             let conn = self.reader();

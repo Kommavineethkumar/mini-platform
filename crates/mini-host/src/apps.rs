@@ -2082,7 +2082,10 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     let ctx = state.current_context()?;
     let removed_was_effective = visible_app(state, &ctx, id)?.is_some_and(|a| a.enabled && a.scope == *scope);
     let mut stopped = None;
+    // From here until this returns, a request that is already under way starts nothing new for the app.
+    let mut _nothing_new = None;
     if removed_was_effective || !has_other_enabled {
+        _nothing_new = Some(Removing::start(state, id));
         stopped = Some(stop_owned_work(state, id, &app.manifest.name, Sweep::Fail)?);
     }
     let mut still_running = 0;
@@ -2093,10 +2096,9 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
         state.store.grants_delete_for_app(id, None)?;
         crate::made_access::removed(state, id)?;
         crate::shareddata::provider_gone(state, id)?;
-        // A request that was already authenticated when the first stop ran can still open a terminal or a
-        // call before the rows went. Sweep once more now they are gone, before any file is removed.
+        // What was starting just as the removal began is swept once more now the rows are gone, before any file is
+        // removed. Nothing new starts meanwhile (`refuse_removed`).
         // The rows are already gone, so this sweep must not abort: a survivor is reported, not an error.
-        // (Closing that window for good needs a check in the creation paths, which are in dispatch.rs.)
         let swept = stop_owned_work(state, id, &app.manifest.name, Sweep::Report)?;
         still_running = swept["stillRunning"].as_u64().unwrap_or(0) as usize;
         if still_running > 0 {
@@ -2356,6 +2358,51 @@ pub(crate) fn app_lock(id: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
     static LOCKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>> = std::sync::OnceLock::new();
     let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     locks.entry(id.to_string()).or_default().clone()
+}
+
+/// While it lives, [`refuse_removed`] refuses whatever would start work for the app.
+struct Removing<'a> {
+    state: &'a HostState,
+    id: String,
+}
+
+impl<'a> Removing<'a> {
+    fn start(state: &'a HostState, id: &str) -> Self {
+        state.removing.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
+        // A command that is waited for looks again now.
+        state.taken.send_modify(|n| *n = n.wrapping_add(1));
+        Self { state, id: id.to_string() }
+    }
+}
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        self.state.removing.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+    }
+}
+
+/// The refusal of work that would start for an app while it is being removed, or after: a request already under way was
+/// checked before the app went. Asked once the work is where a sweep finds it (or just before), so whatever this lets
+/// through is ended by [`stop_owned_work`].
+pub(crate) fn refuse_removed(state: &HostState, app: &InstalledApp) -> MiniResult<()> {
+    refuse_removed_id(state, &app.id, Some(&app.scope), &app.manifest.name)
+}
+
+/// [`refuse_removed`] for a caller that has the app's id only.
+pub(crate) fn refuse_removed_id(state: &HostState, id: &str, scope: Option<&Scope>, name: &str) -> MiniResult<()> {
+    refuse_removing(state, id, name)?;
+    if !state.store.app_installed(id, scope)? {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{name} was removed.")).with_detail(json!({ "reason": "removed" })));
+    }
+    Ok(())
+}
+
+/// The part of [`refuse_removed`] that costs nothing: the removal is going on now.
+pub(crate) fn refuse_removing(state: &HostState, id: &str, name: &str) -> MiniResult<()> {
+    if state.removing.lock().unwrap_or_else(|e| e.into_inner()).contains(id) {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{name} is being removed, so it cannot start anything new.")).with_detail(json!({ "reason": "removing" })));
+    }
+    Ok(())
 }
 
 /// An app that stopped or is gone has no sessions any more.

@@ -2714,7 +2714,8 @@ async fn execute(
             // `_open` lives as long as this call: a worker that keeps its `env` keeps nothing that was lent.
             let (lend, _open) = lend.unzip();
             let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env_with(state, lend, only_to)); // AK7: under a surface claim, narrowed
-            match tokio::time::timeout(timeout, worker.run_measured(app.clone(), def.id.clone(), input, actor, ctx, task, env)).await {
+            let call = worker.run_measured(app.clone(), def.id.clone(), input, actor, ctx, task, env);
+            match tokio::time::timeout(timeout, unless_removed(state, app, call)).await {
                 Ok(r) => r.map(|(v, stats)| {
                     crate::bgwork::record_stats(stats); // AK11: a background run is measured against its budget
                     v
@@ -2724,6 +2725,7 @@ async fn execute(
         }
         Handler::Ui => {
             let (waiting, rx) = UiWait::register(state, invocation, &app.id);
+            crate::apps::refuse_removed(state, app)?;
             state.emit(
                 Event::new(
                     "action.ui_invoke",
@@ -2744,6 +2746,17 @@ async fn execute(
             }
         }
     }
+}
+
+/// Run a worker call unless its app is being removed or is gone: the call was checked before it came here. The worker knows of a
+/// call from its first step, so a removal that begins after the second look finds it and stops it.
+async fn unless_removed<T>(state: &S, app: &InstalledApp, mut call: mini_contract::BoxFuture<'static, MiniResult<T>>) -> MiniResult<T> {
+    crate::apps::refuse_removed(state, app)?;
+    if let std::task::Poll::Ready(out) = std::future::poll_fn(|cx| std::task::Poll::Ready(call.as_mut().poll(cx))).await {
+        return out;
+    }
+    crate::apps::refuse_removing(state, &app.id, &app.manifest.name)?;
+    call.await
 }
 
 /// A `handler: "ui"` invocation waiting in `ui_pending`. Dropping it removes the entry, so a caller that gives up mid-wait
