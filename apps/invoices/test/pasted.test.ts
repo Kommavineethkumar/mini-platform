@@ -40,6 +40,11 @@ describe("lines pasted into an invoice", () => {
     expect(said("Logo\t1\t400\t400\nDiscount\t1\t-50\t-50\nMoney back\t(20.00)\nLoyalty\t-10%")).toEqual(["Logo | 1 | 400", "Discount | 1 | ", "Money back | 1 | ", "Loyalty | 1 | "]);
   });
 
+  it("keeps all the words of a row, and a cell with several lines whole", () => {
+    expect(said("Date\tWork\tHours\tRate\n3 Dec\tDesign\t2\t80\nA-100\tDesk lamp\t3\t30\t90\nWork\t2\thours\t80")).toEqual(["3 Dec, Design | 2 | 80", "A-100, Desk lamp | 3 | 30", "Work | 2 | 80"]);
+    expect(said('"Logo\nin ""two"" sizes"\t1\t400\r\nFlyers\t3\t80\nTotal\tEUR\t640')).toEqual(['Logo in "two" sizes | 1 | 400', "Flyers | 3 | 80"]);
+  });
+
   it("reads as many as the price of one, and a price with its sum, by what the row comes to", () => {
     expect(said("Stickers\t10\t10\t100\nStamps\t2\t€2.00\t€4.00")).toEqual(["Stickers | 10 | 10", "Stamps | 2 | 2.00"]);
     expect(said("Design\t1,200\t1,200.00\nRent\t€400\t400")).toEqual(["Design | 1 | 1,200", "Rent | 1 | 400"]);

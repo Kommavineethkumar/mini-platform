@@ -61,10 +61,11 @@ function readAll(text: string, code: string): { line: PastedLine; less: boolean 
 
   /** A row of a table: the words, then how many and the price of one, or only the price. What they come to is worked out here. */
   function row(cells: string[]): PastedLine | null {
-    const at = cells.findIndex((c) => hasWords(c) && amount(c) === null), numbers = cells.slice(at + 1).filter((c) => amount(c) !== null || count(c) !== null), [a, b, ...rest] = numbers;
-    const what = cells[at];
-    if (what === undefined) return null;
-    if (cells.slice(at + 1).some((c) => LESS_CELL.test(c))) return line(what, null);
+    const at = cells.findIndex((c) => hasWords(c) && amount(c) === null), isNumber = (c: string): boolean => amount(c) !== null || count(c) !== null, behind = cells.slice(at + 1), numbers = behind.filter(isNumber), [a, b, ...rest] = numbers;
+    if (at < 0) return null;
+    // A day or an article number may stand before the description: all the words up to the first number say what it is.
+    const first = behind.findIndex((c) => isNumber(c) || LESS_CELL.test(c)), what = [cells[at], ...behind.slice(0, first < 0 ? behind.length : first).filter(hasWords)].join(", ");
+    if (behind.some((c) => LESS_CELL.test(c))) return line(what, null);
     // The same twice is a price and what it comes to, unless a sum behind them says that it is how many and the price of one.
     const each = worth(b), many = count(a), read = many === null ? null : readQuantity(many), sum = each === null || !read || !("value" in read) ? null : share(read.value, each, QUANTITY_PARTS);
     const alike = a === b || (each !== null && worth(a) === each);
@@ -82,7 +83,9 @@ function readAll(text: string, code: string): { line: PastedLine; less: boolean 
     if (priced && !YEAR.test(priced[2] ?? "") && amount(priced[2] ?? priced[3]) !== null) return line(priced[1] ?? "", amount(priced[2] ?? priced[3]));
     return line(s, null);
   }
-  const found = text.slice(0, TEXT_MAX).split(/\r?\n/).filter((l) => l.trim()).map((raw) => { const table = raw.includes("\t"); return { table, less: table ? raw.split("\t").some((c) => LESS_CELL.test(c.trim())) : LESS.test(bare(raw)), line: one(raw) }; });
+  // A cell with several lines in it stands in quotation marks when it comes from a spreadsheet.
+  const flat = text.slice(0, TEXT_MAX).replace(/(^|[\t\n])"((?:[^"\n]|"")*\n(?:[^"]|"")*)"(?=\t|\r?\n|$)/g, (_all, before: string, cell: string) => before + cell.replaceAll('""', '"').replace(/\s+/g, " ").trim());
+  const found = (text.includes("\t") ? flat : text.slice(0, TEXT_MAX)).split(/\r?\n/).filter((l) => l.trim()).map((raw) => { const table = raw.includes("\t"); return { table, less: table ? raw.split("\t").some((c) => LESS_CELL.test(c.trim())) : LESS.test(bare(raw)), line: one(raw) }; });
   const some = found.some((f) => f.line?.price);
   // A sum under the lines, and the names over the columns, are no work of their own.
   return found.flatMap(({ table, less, line: l }) => (!l || isSum(l.what) || (some && table && !less && !l.price && l.quantity === "1") ? [] : [{ line: l, less }])).slice(0, LINES_MAX);
