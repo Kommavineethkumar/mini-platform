@@ -62,8 +62,8 @@ export function originStore(kv: Kv) {
       const next = renamed(readOrigin(await kv.get(ctx, originKey(to))), from, to, Date.now());
       if (next) await put(ctx, next); else await kv.remove(ctx, originKey(to));
     }),
-    /** Trash was emptied: the records of what was in it go too. */
-    emptied: (ctx: WorkerCtx) => quietly(async () => { for (const row of await rows(ctx)) if (row.path.startsWith(`${TRASH_DIR}/`)) await kv.remove(ctx, originKey(row.path)); }),
+    /** Trash was emptied: the records of what was in it go too, but for the items (by id) that are `left` in it. */
+    emptied: (ctx: WorkerCtx, left: ReadonlySet<string>) => quietly(async () => { for (const row of await rows(ctx)) if (row.path.startsWith(`${TRASH_DIR}/`) && !left.has(row.path.split("/")[1] ?? "")) await kv.remove(ctx, originKey(row.path)); }),
   };
 }
 export const inside = (from: string, to: string) => (path: string): string => (path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : path);

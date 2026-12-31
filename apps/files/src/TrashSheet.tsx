@@ -38,14 +38,15 @@ function Look({ id, kind }: { id: string; kind: string }) {
 }
 
 /**
- * Trash: what was moved there, each with a look at what it is and a way back, and one way to delete it all for good, which asks first.
+ * Trash: what was moved there, each with a look at what it is and a way back, and a way to delete one or all for good, which asks first.
  * `onRestored` tells the view which path came back, so the list on screen can show it.
  */
 export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRestored: (path: string) => void }) {
   const [items, setItems] = useState<TrashItem[]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
-  const [asking, setAsking] = useState(false);
+  /** What would be deleted for good, as it was listed: what comes to Trash after that stays. */
+  const [asking, setAsking] = useState<{ all: boolean; items: TrashItem[] }>();
   /** The one item that is looked into. */
   const [looking, setLooking] = useState<string>();
   const [query, setQuery] = useState("");
@@ -85,13 +86,14 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
       : `Put back ${out.path}`);
     onRestored(out.path);
   });
-  const empty = () => run("empty", async () => {
-    setAsking(false);
-    const out = await api.emptyTrash();
+  const remove = ({ all, items: gone }: { all: boolean; items: TrashItem[] }) => run("empty", async () => {
+    setAsking(undefined);
+    const ids = new Set(gone.map((item) => item.id)), out = await api.emptyTrash([...ids]);
     if (!current()) return;
-    if (typeof out?.removed !== "number") throw new Error("Files could not confirm that Trash was emptied.");
-    setItems([]);
-    mini.ui.toast("Trash emptied");
+    if (typeof out?.removed !== "number") throw new Error(all ? "Files could not confirm that Trash was emptied." : "Files could not confirm that it was deleted.");
+    setItems((rows) => rows?.filter((row) => !ids.has(row.id)));
+    mini.ui.toast(all ? "Trash emptied" : `Deleted ${gone[0]?.name} for good`);
+    await load();
   });
 
   const count = items?.length ?? 0;
@@ -109,7 +111,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   useListMotion(rows, (found ?? []).map((item) => item.id), { view: wanted });
   return <>
     <Sheet title="Trash" sub={items === undefined ? undefined : count === 1 ? "1 item" : `${count} items`} onClose={onClose}
-      footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
+      footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking({ all: true, items: items ?? [] })}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
       <section ref={list} tabIndex={-1} class="checkpoint-list" aria-label="Items in Trash">
@@ -121,13 +123,15 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
               <small title={item.placeUnknown ? "It goes back into the workspace folder" : `Moved to Trash ${new Date(item.trashedAt).toLocaleString()}, ${placeOf(item)}`}>{[item.placeUnknown ? "" : relativeTime(item.trashedAt), placeOf(item), item.kind === "dir" ? "" : formatBytes(item.size)].filter(Boolean).join(" · ")}</small>
             </span></button>
           <Button size="sm" class="trash-back" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
-          {looking === item.id && <Look id={item.id} kind={item.kind} />}
+          {looking === item.id && <><Look id={item.id} kind={item.kind} />
+            <Button size="sm" kind="danger" class="trash-delete" disabled={!!busy} label={`Delete ${item.name} for good`} onClick={() => { pressed.current = index; setAsking({ all: false, items: [item] }); }}>Delete for good…</Button></>}
         </li>)}</ul>
         {count > 0 && !found?.length && <EmptyPanel size="compact" icon="search" title={`Nothing in Trash matches “${query.trim()}”`} action={{ label: "Clear search", onClick: () => { list.current?.querySelector("input")?.focus(); setQuery(""); } }} />}
         {items !== undefined && !count && !error && <EmptyPanel size="compact" icon="trash" title="Trash is empty" body="Files and folders you move to Trash wait here until you empty it." />}
       </section>
     </Sheet>
-    {asking && <Dialog title="Empty Trash?" sub={`${count === 1 ? "1 item" : `${count} items`} will be deleted for good. This cannot be undone.`} onClose={() => setAsking(false)}
-      footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" onClick={() => void empty()}>Empty Trash</Button></>} />}
+    {asking && <Dialog title={asking.all ? "Empty Trash?" : `Delete “${asking.items[0]?.name}” for good?`}
+      sub={asking.all ? `${asking.items.length === 1 ? "1 item" : `${asking.items.length} items`} will be deleted for good. This cannot be undone.` : "It can’t be put back after that. The rest of Trash stays."} onClose={() => setAsking(undefined)}
+      footer={<><Button onClick={() => setAsking(undefined)}>Cancel</Button><Button kind="danger" onClick={() => void remove(asking)}>{asking.all ? "Empty Trash" : "Delete for good"}</Button></>} />}
   </>;
 }
