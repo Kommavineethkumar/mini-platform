@@ -59,7 +59,7 @@ import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, followSavedDownloads, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
-import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
+import { activate, closedCount, closedList, closePrivateTabs, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs, showAnotherTab } from "../tabActions";
 import { elementView } from "../elementView";
 import { canCompare, compareOn, openCompare } from "../compareOpen";
 import { goBackFrom, groupBackWords } from "../groupBack";
@@ -736,13 +736,17 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       lastSub = b;
       try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ }
     }));
+    let hadTab = false;
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.
       if (!ready.value || !visible.value) return; // a hidden instance (agent work) never invents tabs
       const s = tabs.value;
       const open = s.tabs.filter((t) => !t.snoozedUntil);
       if (open.length === 0) { void openTab(homeUrl()).catch((e: unknown) => quietToast((e as Error).message)); return; }
-      if (!s.activeId || !open.some((t) => t.id === s.activeId)) {
+      if (s.activeId && open.some((t) => t.id === s.activeId)) hadTab = true;
+      // The tab this view showed was closed in another window: not that window's page, nor a private one, comes in its place.
+      else if (hadTab) void untracked(showAnotherTab);
+      else {
         const pick = [...open].sort((a, b) => b.lastActive - a.lastActive)[0];
         if (pick) void dispatch({ type: "activate", id: pick.id, now: Date.now() });
       }
@@ -1869,7 +1873,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
         case "menu:agentStorage": runCommand("browser.agentStorage"); break;
-        case "menu:closePrivate": await dispatch({ type: "closePrivate" }); break;
+        case "menu:closePrivate": await closePrivateTabs(); break;
         case "menu:closeUnpinned": await closeUnpinnedWithUndo(); break;
         case "menu:closeDuplicates": await closeDuplicatesWithUndo(); break;
         default:
@@ -2462,7 +2466,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           </>}
           {/* It cannot be undone, so it never waits inside a group. */}
           {summary.hasPrivate && <MenuSep />}
-          {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem>}
+          {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void closePrivateTabs(); }}>Close all private tabs</MenuItem>}
         </Popup>
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
