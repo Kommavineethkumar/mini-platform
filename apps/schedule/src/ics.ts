@@ -571,6 +571,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
       if (one && !("reason" in one.read) && !seen.has(one.read.id)) {
         seen.add(one.read.id);
         if (one.read.shortened) out.shortened++;
+        const before = out.events.length;
         for (const { d, read } of made) {
           if ("reason" in read) continue;
           const value = { ...read.value, ...timeOn(read.value, addDays(dayOn(read.value, read.value.start), d.shift)) };
@@ -579,6 +580,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
           out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value, ...reminds(value) });
           series.set(uid, { all: [...(series.get(uid)?.all ?? []), value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
         }
+        if (out.events.length === before) { found--; out.skipped.push({ title: titleOf(lines), reason: "The repeat ends before the event starts." }); }
         continue;
       }
     }

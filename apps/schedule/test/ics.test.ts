@@ -272,6 +272,12 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(out.events[0]?.value).toMatchObject({ title: "A long title that goes on", notes: "Bring the keys" });
   });
 
+  it("names an event on several weekdays that ends before the first of them", () => {
+    const out = read(calendar(...vevent("UID:a", "SUMMARY:Gym", "DTSTART:20261231T090000", "DTEND:20261231T100000", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU;UNTIL=20270102T090000")));
+    expect(out.events).toEqual([]);
+    expect(out.skipped).toEqual([{ title: "Gym", reason: "The repeat ends before the event starts." }]);
+  });
+
   it("takes no more events from one file than its limit, and says how many it left", () => {
     const many = Array.from({ length: ICS_LIMITS.events + 3 }, (_, i) => vevent(`UID:e${i}`, "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", `SUMMARY:Event ${i}`)).flat();
     const out = read(calendar(...many));
