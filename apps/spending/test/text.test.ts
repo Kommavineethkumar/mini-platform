@@ -166,6 +166,18 @@ describe("the entry line", () => {
     const BRL: Cash = { code: "BRL", scale: 2 };
     expect([line("R$ 1.234,50 aluguel", BRL), line("padaria R$5", BRL), line("F CFA 1500 taxi", { code: "XOF", scale: 0 })]).toEqual(["1234.5|aluguel|2026-12-24", "5|padaria|2026-12-24", "1500|taxi|2026-12-24"]);
   });
+  it("reads the digits of other keyboards, and Japanese and Chinese written without spaces", () => {
+    const of = (code: string, scale: number) => (text: string): string => line(text, { code, scale }).replace("|2026-12-24", "");
+    expect(["１２００ ランチ", "￥1,200 ランチ", "1200円ランチ", "ランチ1200円", "１，２００円ランチ", "3丁目カフェ 500円"].map(of("JPY", 0))).toEqual(["1200|ランチ", "1200|ランチ", "1200|ランチ", "1200|ランチ", "1200|ランチ", "500|3丁目カフェ"]);
+    expect(["午餐35.50元", "35元午餐"].map(of("CNY", 2))).toEqual(["35.5|午餐", "35|午餐"]);
+    expect([of("EGP", 2)("٥٠٫٥ قهوة"), of("INR", 2)("१२० चाय"), of("THB", 2)("กาแฟ ๕๐ บาท")]).toEqual(["50.5|قهوة", "120|चाय", "50|กาแฟ"]);
+    // A mark inside a code or a time is still no amount.
+    expect(of("JPY", 0)("A12円")).toContain("Start with the amount");
+  });
+  it("leaves the name of its own money out of the words", () => {
+    expect([line("120 rupees tea", INR), line("tea 120 rupees", INR), line("5 dollars coffee", USD), line("500 yen ramen", JPY)]).toEqual(["120|tea|2026-12-24", "120|tea|2026-12-24", "5|coffee|2026-12-24", "500|ramen|2026-12-24"]);
+    expect(line("2 lakh rupees", INR)).toContain("whole amount in figures");
+  });
   it("knows the letters dinars go by, and asks for a space where a word touches the amount", () => {
     expect([line("KD 3.500 lunch", KWD), line("lunch 1,250.500 kd", KWD), line("3.250 KD lunch", KWD)]).toEqual(["3.5|lunch|2026-12-24", "1250.5|lunch|2026-12-24", "3.25|lunch|2026-12-24"]);
     expect(line("₹300uber", INR)).toBe("Leave a space after the amount, like 600 lunch.");

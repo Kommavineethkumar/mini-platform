@@ -101,8 +101,8 @@ const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})$
 
 const SIGNS = "$€£¥₹₽₺₩₫₴₪₦₱฿₡₲₵₸₮₭₼₾֏؋৳៛";
 const OTHER_NAMES: Record<string, readonly string[]> = {
-  INR: ["rs.", "rs", "/-"], PKR: ["rs.", "/-"], LKR: ["rs.", "/-"], NPR: ["rs."], MUR: ["rs."], SEK: ["kr."], NOK: ["kr."], DKK: ["kr."], ISK: ["kr."],
-  CHF: ["fr.", "sfr."], CNY: ["元", "rmb"], JPY: ["円"], KRW: ["원"], XOF: ["f cfa", "fcfa"], XAF: ["f cfa", "fcfa"], RWF: ["rf", "frw"], GNF: ["fg"], KWD: ["kd"], BHD: ["bd"], JOD: ["jd"], TND: ["dt"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
+  INR: ["rs.", "rs", "/-", "rupees"], USD: ["dollars"], CAD: ["dollars"], AUD: ["dollars"], NZD: ["dollars"], SGD: ["dollars"], THB: ["บาท", "baht"], RUB: ["руб.", "руб"], BRL: ["reais"], MXN: ["pesos"], PHP: ["pesos"], PKR: ["rs.", "/-", "rupees"], LKR: ["rs.", "/-", "rupees"], NPR: ["rs.", "rupees"], MUR: ["rs.", "rupees"], SEK: ["kr."], NOK: ["kr."], DKK: ["kr."], ISK: ["kr."],
+  CHF: ["fr.", "sfr."], CNY: ["元", "rmb", "yuan"], JPY: ["円", "yen"], KRW: ["원"], XOF: ["f cfa", "fcfa"], XAF: ["f cfa", "fcfa"], RWF: ["rf", "frw"], GNF: ["fg"], KWD: ["kd"], BHD: ["bd"], JOD: ["jd"], TND: ["dt"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
 };
 
 /** What may stand beside an amount in this currency. Codes count in capitals only: "try", "all" and "pen" are words too. */
@@ -111,6 +111,8 @@ export function ownMarks(cash: Cash): { exact: string[]; loose: string[] } {
   return { exact: [cash.code, ...(symbol.length === 1 ? [symbol] : []), ...(symbol.endsWith("$") ? ["$"] : [])], loose: [...(symbol.length > 1 ? [symbol] : []), ...(OTHER_NAMES[cash.code] ?? [])].map((m) => m.toLowerCase()) };
 }
 
+/** Marks of languages that put no space between words: "1200円ランチ". */
+const NO_SPACE = /^[円元원]$/u;
 const letterEnds = (s: string): boolean => /[\p{L}\p{N}]$/u.test(s);
 const letterStarts = (s: string): boolean => /^[\p{L}\p{N}]/u.test(s);
 
@@ -138,7 +140,7 @@ function markAfter(after: string, cash: Cash): { mark: string; to: number } | nu
   for (const m of [...exact, ...loose].sort((a, b) => b.length - a.length)) {
     const part = near.slice(0, m.length);
     if (part !== m && !(loose.includes(m) && part.toLowerCase() === m)) continue;
-    if (/\p{L}$/u.test(m) && letterStarts(near.slice(m.length))) continue;
+    if (/\p{L}$/u.test(m) && letterStarts(near.slice(m.length)) && !(NO_SPACE.test(m) && !lead)) continue;
     if (/^\p{L}$/u.test(m) && lead) continue;
     return { mark: m, to: lead + m.length };
   }
@@ -169,9 +171,9 @@ function candidates(text: string, cash: Cash, until: number): Found[] {
     if (!before && !after && /^ ?[ap]\.?m(?![\p{L}\d])/iu.test(text.slice(end))) continue;
     const signed = /(^|\s)[+\-−]$/.test(text.slice(0, start));
     if (signed) start -= 1;
-    const left = text.slice(0, start), right = text.slice(end);
+    const left = text.slice(0, start), right = text.slice(end), touches = !!after && NO_SPACE.test(after.mark) && !/[A-Za-z\d.,:/-]$/.test(left);
     // "7up", "B12", "50%", "2x", "10:30", "1/2" and "12-pack" are words, not amounts.
-    if ((left && !/[\s(]$/.test(left)) || (right && !/^[\s,;)]|^[.:](\s|$)/.test(right))) {
+    if (!touches && (left && !/[\s(]$/.test(left)) || (!touches && right && !/^[\s,;)]|^[.:](\s|$)/.test(right))) {
       const foreign = foreignMark(text.slice(0, m.index), text.slice(m.index + digits.length));
       if (!foreign) continue;
       out.push({ start, end, marked: false, digits, foreign, signed });
@@ -207,8 +209,15 @@ export function readMoney(text: string, cash: Cash): { minor: number } | { help:
   return r.what ? { help: amountHelp("unclear", cash) } : { minor: r.minor };
 }
 
+/** The first digit of those that a keyboard for Arabic, Persian, Hindi, Bengali or Thai writes, and the wide ones of Japanese. */
+const ZEROS = [0x660, 0x6f0, 0x966, 0x9e6, 0xe50, 0xff10];
+const WIDE: Record<string, string> = { "٫": ".", "٬": ",", "，": ",", "．": ".", "￥": "¥", "￦": "₩" };
+/** The same number in the digits used here: "１２００", "٥٠" and "५०" are amounts too. */
+const plainDigits = (text: string): string => text.replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef\u0e50-\u0e59\uff10-\uff19]/g, (c) => String(c.charCodeAt(0) - (ZEROS.find((z) => c.charCodeAt(0) >= z && c.charCodeAt(0) <= z + 9) ?? 0)))
+  .replace(/(?<=\d)[٫٬，．](?=\d)|[￥￦]/g, (c) => WIDE[c] ?? c);
+
 /** Spaces that group digits in pasted text (1 234,50 with a no-break space) become apostrophes; the rest become plain ones. */
-const tidy = (text: string): string => oneLine(text.replace(/(\d)[\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'"), 400);
+const tidy = (text: string): string => oneLine(plainDigits(text).replace(/(\d)[\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'"), 400);
 
 /** "2 lakh" is not 2, and "1.500 lakh" or a "4k screen" would be read wrong: the whole amount is asked for. */
 const LARGE = "(?:lakhs?|lacs?|crores?|cr|thousand|million)(?![\\p{L}\\d])";
