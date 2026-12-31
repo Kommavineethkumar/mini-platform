@@ -188,6 +188,13 @@ describe("the line", () => {
     expect(say("cable crunches 30 kg 3x10", own)).toBe("Cable crunch: 30 kg × 10, 10, 10");
     expect(say("ran 5 km", own)).toBe("Morning run: 5 km");
   });
+  it("takes a weight that was added, and not as a part of the name", () => {
+    expect(say("weighted dips +10 kg 3x5")).toBe("Weighted dips: 10 kg × 5, 5, 5");
+    expect(say("weighted dips +10kg x 5, +20kg x 3")).toBe("Weighted dips: 10 kg × 5 · 20 kg × 3");
+    expect(say("dips 3x10 +20kg")).toBe("? For Dips you write down reps, not a weight. Write weighted dips for that.");
+    expect(say("bench 60 kg 3x5 + squat 100 kg 3x5")).toBe("Bench press: 60 kg × 5, 5, 5 | Squat: 100 kg × 5, 5, 5");
+  });
+  it("says that a year has no 29 February", () => expect(say("ran 5 km 29 feb")).toBe("? There is no such day. Write one like 3 December."));
   it("never breaks on odd text", () => {
     for (const t of ["x", "3x", "x3", "@@@ 5", "5 5 5 5 5", "1:2:3", "::", "🏋️ 60 kg 3x8", "a".repeat(5000), "9".repeat(400), "bench 1e9 3x8", "bench\n60 3x8\nrow 50 3x8", ", , ,", "and and 5 and"]) expect(typeof say(t.slice(0, LINE_MAX)), t.slice(0, 20)).toBe("string");
     expect(say("bench 60 3x8\nrow 50 3x8")).toBe("Bench press: 60 kg × 8, 8, 8 | Row: 50 kg × 8, 8, 8");

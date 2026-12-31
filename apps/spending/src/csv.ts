@@ -11,7 +11,7 @@ import { type Cash, decimalsToShow, readDigits } from "./money";
 import { isOfx, readOfx } from "./ofx";
 import { isQif, readQif } from "./qif";
 import type { LeftReason, RawFile, Way } from "./rawRows";
-import { readTool } from "./tools";
+import { notThese, readTool } from "./tools";
 
 export type { LeftReason } from "./rawRows";
 
@@ -294,6 +294,8 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   if (kind) return kind.rows.length ? decide(kind, false, cash, choices) : { help: "There are no payments in this file. When you export it, choose an account and the days you want." };
   const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), lines = readCells(clean, separatorOf(clean));
   if (!lines.length) return { help: "This file is empty." };
+  const none = notThese(lines);
+  if (none) return { help: none };
   const tool = readTool(lines);
   if (tool) return tool.rows.length ? decide(tool, false, cash, choices) : { help: "There are no payments in this file." };
   const at = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsOf(l.cells)));

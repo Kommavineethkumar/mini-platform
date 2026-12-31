@@ -19,6 +19,9 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
   `scrub*` on every write, and files, curl text and reports go through the same functions. A key that should last goes to Vault:
   the request then holds the item's id, and Mini adds the secret on the way out (`attach` of `net.fetch/request`).
   `test/secrets.test.ts` and `test/storage.test.ts` look for one in everything written.
+- **Two windows keep each other's work.** What is saved is folded into what is there by then (`core/merge.ts`): field by field,
+  against the version this window last read or wrote. `Tests.follow` shows what the other one wrote. The tables and made-up
+  answers of Labs are still kept whole by whichever window saves last.
 - **Answers are never stored.** Runs keep times, statuses and which checks held. A value kept for the next request is in memory.
 - **Nothing is sent that a person did not press.** A request filled in by an action or a link is shown as not saved and waits
   for Send. Agents and other apps may not run, list or read tests (`forPerson` in `worker.ts`), with one exception below: Mini's

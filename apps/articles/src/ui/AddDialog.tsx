@@ -5,6 +5,7 @@ import { call, explain, noConnection } from "../api";
 import { cadenceWords } from "../core/cadence";
 import { KINDS } from "../core/plays";
 import type { FeedPreview } from "../core/types";
+import { addressKey } from "../core/url";
 import { asAddress } from "./address";
 import type { State, Store } from "./store";
 import { fullDate, hostOf, iso, mine, PAGE_PROMISE, shortAge } from "./words";
@@ -47,7 +48,7 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
 
   const feeds = found && found.url === url ? found.feeds : [];
   const follow = async (f: FeedPreview) => { setBusy(f.feed); const site = await store.follow({ feed: f.feed, home: f.home, title: f.title }); setBusy(null); if (site) onClose(); };
-  const saved = url ? mine(state.saved).find((p) => p.url === url) : undefined;
+  const saved = url ? mine(state.saved).find((p) => addressKey(p.url) === addressKey(url)) : undefined;
   const saving = url && url in state.saving ? state.saving[url] ?? { pictures: 0, of: 0 } : null;
   /** An address whose page cannot be read is not offered to be saved. One saved earlier can still be read. */
   const cannot = !!trouble || (!!found?.closed && found.url === url);

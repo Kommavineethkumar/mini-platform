@@ -8,6 +8,12 @@ describe("changedParts", () => {
     const rows = diffLines(before, after);
     return [...changedParts(rows)].map(([i, [s, e]]) => { const r = rows[i]; return `${r.kind} ${r.text.slice(s, e)}`; });
   };
+  it("never marks half of an emoji", () => {
+    const marks = (a: string, b: string) => { const rows = diffLines(a, b); return [...changedParts(rows)].map(([i, [s, e]]) => (rows[i] as { text: string }).text.slice(s, e)); };
+    expect(marks("Status of the build: 🔴 today", "Status of the build: 🟢 today")).toEqual(["🔴", "🟢"]); // the same first half
+    expect(marks("Status of the build: 😀 today", "Status of the build: 🨀 today")).toEqual(["😀", "🨀"]); // the same second half
+    expect(marks("Status of the build: 😀 today", "Status of the build: 😀😀 today")).toEqual(["😀"]);
+  });
   it("marks whole words that changed in a changed line, on both sides", () => {
     expect(parts("const total = 12;", "const total = 1200;")).toEqual(["del 12", "add 1200"]);
     expect(parts("return sum;", "return sum; // cents")).toEqual(["add  // cents"]);

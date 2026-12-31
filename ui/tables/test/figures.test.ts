@@ -37,7 +37,7 @@ describe("lakhs in a workbook", () => {
     const s = await sheet(rupees, [123456.5, 99.25, 23456789]);
     expect(texts(s)).toEqual(["₹1,23,456.50", "₹99.25", "₹2,34,56,789.00"]);
     expect(s.columns[1]).toMatchObject({ kind: "number", adds: true, look: { prefix: "₹", decimals: 2 } });
-    expect(asked(s, "total amount")).toEqual({ says: "Add up Amount", shown: "₹23,580,344.75", sure: true });
+    expect(asked(s, "total amount")).toEqual({ says: "Add up Amount", shown: "₹2,35,80,344.75", sure: true });
     // Dashes and brackets between the figures still make a code of them.
     expect((await sheet("000\\-0000", [5550199, 5550188])).columns[1].adds).toBe(false);
     expect((await sheet("##\\-####", [550199, 550188])).columns[1].adds).toBe(false);

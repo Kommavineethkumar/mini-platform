@@ -141,3 +141,21 @@ describe("the ZIP with photos", () => {
     await expect(file("a.zip", new Uint8Array([0x50, 0x4b, 3, 4, 0]))).rejects.toThrow("damaged");
   });
 });
+
+describe("how long a warranty is, and what several cost", () => {
+  const read = (csv: string, currency = "USD") => { const t = openList(csv); if ("help" in t) throw new Error(t.help); return readList(t, t.guess, "2026-12-31", currency); };
+  it("counts a length of time from the day it was bought", () => {
+    const r = read("Item,Bought,Warranty\nTV,2025-12-31,2 years\nLamp,2025-12-31,18 months\nFan,2025-12-31,1 yr\nMixer,2025-12-31,2027-06-30\nClock,2025-12-31,1.5 years\n");
+    expect(r.things.map((t) => t.given.warrantyMonths ?? t.given.warrantyUntil)).toEqual([24, 18, 12, "2027-06-30", 18]); expect(r.noDay).toBe(0);
+    expect(read("Item,Bought,Warranty (years)\nTV,2025-12-31,3\n").things[0]?.given.warrantyMonths).toBe(36);
+  });
+  it("says what it could not use: no day to count from, or a number of nothing", () => {
+    const r = read("Item,Bought,Warranty\nTV,,2 years\nLamp,2025-12-31,24\nFan,2025-12-31,lifetime\nMixer,2025-12-31,99 years\n");
+    expect(r.things.every((t) => !t.given.warrantyMonths && !t.given.warrantyUntil)).toBe(true); expect(r.noDay).toBe(4);
+  });
+  it("adds up a price for each one, and leaves any other price as it is", () => {
+    expect(read("Item,Qty,Unit price\nChair,4,12.35\nTable,1,200\n").things.map((t) => [t.given.price, t.given.notes])).toEqual([[49.4, "How many: 4"], [200, undefined]]);
+    expect(read("Item,Qty,Price\nChair,4,50\n").things[0]?.given).toMatchObject({ price: 50, notes: "How many: 4" });
+    expect(read("Item,Qty,Unit cost\nChair,3,¥5000\n", "JPY").things[0]?.given.price).toBe(15000);
+  });
+});

@@ -78,8 +78,9 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
     if (!l) return;
     haptic?.();
     const x = land.add(l);
-    if (l.to === "browser") say(land.online && land.on ? `Opening it on ${MAC}.` : `Saved on this phone. It opens when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
-    else say(land.online && land.on ? `Sending to ${MAC}: it lands in ${x.roomName}.` : `Saved on this phone. It lands in ${x.roomName} when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
+    const saved = land.saved() ? "Saved on this phone." : "Waiting on this page.";
+    if (l.to === "browser") say(land.online && land.on ? `Opening it on ${MAC}.` : `${saved} It opens when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
+    else say(land.online && land.on ? `Sending to ${MAC}: it lands in ${x.roomName}.` : `${saved} It lands in ${x.roomName} when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
     setText(""); setAlts([]); setSettled({}); setPicking(null);
   };
 
@@ -132,7 +133,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
               return (
                 <li key={x.id} class={`sl-item st-${x.state}`}>
                   <span class="sl-line">“{x.line}”</span>
-                  <span class="sl-state">{queueLine(x, MAC)}{x.state === "waiting" && x.reason ? ` ${x.reason}` : ""}</span>
+                  <span class="sl-state">{queueLine(x, MAC, land.keeps)}{x.state === "waiting" && x.reason ? ` ${x.reason}` : ""}</span>
                   <span class="sl-acts">
                     {(x.state === "waiting" || x.state === "parked" || (x.to !== "browser" && (x.state === "sent" || x.state === "landed"))) && (
                       <button type="button" class="tb-btn sm" onClick={() => void land.undo(x.id)} aria-label={`Undo “${x.line}”`}>Undo</button>

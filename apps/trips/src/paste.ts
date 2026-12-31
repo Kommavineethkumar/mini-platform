@@ -1,7 +1,7 @@
 // Reads the text of a confirmation mail and suggests a booking from it. Pure, and only in the view: the text is read on the device and
 // never stored or sent. Everything suggested stands in the text; what is not there, or can be read two ways, is left empty and said so.
 // The words it knows are English; dates in figures and codes are read in any mail.
-import { type BookingType, startBefore, WHICH_ONE } from "./core";
+import { type BookingType, endsOn, startBefore, WHICH_ONE } from "./core";
 import { addDays, dayOf, MONTHS, dateText } from "./days";
 
 export interface Suggestion {
@@ -234,7 +234,7 @@ export function readBooking(pasted: string, near: Near = {}): Suggestion {
   const { start, end, more } = readTimes(marksIn(text.replace(/([.!?])\s+(?=\p{Lu})/gu, "$1\n").split("\n"), dates));
   const type = typeOf(text), codes = codesIn(text);
   const notes = [...dates.notes];
-  const from = start.day ?? undefined, to = end.day && from && end.day > from ? end.day : undefined;
+  const from = start.day ?? undefined, to = end.day && type && endsOn({ type, from }, end.day) ? end.day : end.day && from && end.day > from ? end.day : undefined;
   // An end on a day that is not sure would read as an end on the first day.
   const toTime = end.day === null ? undefined : (end.time ?? undefined);
   if (from && !to && start.time && toTime && toTime < start.time) notes.push("The end is earlier than the start. If it ends on another day, fill in that day.");

@@ -460,8 +460,10 @@ export class Interpreter {
       result = yield* this.block(st.handler, inner);
     } finally {
       if (st.finalizer) {
-        const f = yield* this.block(st.finalizer, new Scope(s));
+        // What it tidies up is not what the script comes to.
+        const kept = this.cur.run.lastValue, f = yield* this.block(st.finalizer, new Scope(s));
         if (f !== undefined) return f;
+        if (this.cur.stack.length === 1) this.cur.run.lastValue = kept;
       }
     }
     return result;
@@ -541,7 +543,12 @@ export class Interpreter {
         return out;
       }
       case "Obj": return yield* this.objectLiteral(e, s);
-      case "Fn": return this.makeFunction(e, s);
+      case "Fn": {
+        if (!e.own) return this.makeFunction(e, s);
+        const inner = new Scope(s), f = this.makeFunction(e, inner);
+        inner.declare(e.name, f, true);
+        return f;
+      }
       case "Unary": return yield* this.unary(e, s);
       case "Bin": return binop(e.op, this.known(yield* this.ev(e.l, s)), this.known(yield* this.ev(e.r, s)));
       case "Logic": {

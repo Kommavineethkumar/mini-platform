@@ -36,7 +36,7 @@ export type Actions = {
   "workouts.recent.v1": { input: { limit?: number; before?: string }; output: { workouts: WorkoutOut[]; thisWeek: number; next?: string; text: string } };
   "workouts.get.v1": { input: { id: string }; output: { workout: WorkoutOut } };
   "workouts.update.v1": { input: { id: string; date?: string; name?: string; note?: string; exercises?: ItemInput[]; expected?: Record<string, unknown> }; output: Saved };
-  "workouts.delete.v1": { input: { id: string }; output: Saved };
+  "workouts.delete.v1": { input: { id: string; /** The ids of exercises that came to the list with it: they go too, unless something uses them by now. */ alsoExercises?: string[] }; output: Saved };
   "workouts.restore.v1": { input: { id: string }; output: Done };
   "workouts.exercise.list.v1": { input: Record<string, never>; output: { exercises: ExerciseOut[] } };
   "workouts.exercise.history.v1": { input: { id?: string; name?: string; limit?: number }; output: HistoryOut };
@@ -285,7 +285,7 @@ export default defineWorker<Actions>({
     return change<Added>(ctx, [monthOf(date)], (d) => {
       const said = line === null ? null : readLine(line, d.exercises, d.setup.units, now);
       if (said && !said.ok) throw refuse(said.help);
-      const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
+      const had = new Set(d.exercises.map((e) => e.id)), items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
       const there = assists(ctx) ? d.months.get(monthOf(date))?.find((x) => plain(x) === plain(w)) : undefined;
       if (there) return { workout: out(d, there), message: "That workout is written down already.", already: true, undo: null };
@@ -295,8 +295,8 @@ export default defineWorker<Actions>({
       // What is in the list already changes with it, so it is said there; the first line just shows what was typed.
       const { weight, distance } = d.setup.units, turned = [...(weight !== shown.weight ? [`weights show in ${weight}`] : []), ...(distance !== shown.distance ? [`distances show in ${distance}`] : [])].join(" and ");
       const other = turned && Object.keys(kept.used).length ? ` ${turned.charAt(0).toUpperCase()}${turned.slice(1)} now.` : "";
-      const workout = out(d, w);
-      return { workout, message: savedWords("Added", workout, now) + other, undo: { action: "workouts.delete.v1", input: { id: w.id }, title: `Take back ${workout.title}`.slice(0, 80) } };
+      const workout = out(d, w), came = d.exercises.filter((e) => !had.has(e.id)).map((e) => e.id);
+      return { workout, message: savedWords("Added", workout, now) + other, undo: { action: "workouts.delete.v1", input: { id: w.id, ...(came.length ? { alsoExercises: came } : {}) }, title: `Take back ${workout.title}`.slice(0, 80) } };
     });
   },
 
@@ -346,9 +346,14 @@ export default defineWorker<Actions>({
     return change(ctx, [monthOf(found.date)], (d) => {
       const w = d.find(id);
       if (!w) throw gone("workout");
-      d.take(w);
-      d.bin({ id, at: d.now, kind: "workout", workout: w });
       const workout = out(d, w);
+      d.take(w);
+      // A name typed wrong leaves with the workout it came with. Both are kept, so what is brought back has its exercise again.
+      for (const e of d.exercises.filter((x) => w.items.some((i) => i.ex === x.id) && Array.isArray(input.alsoExercises) && input.alsoExercises.includes(x.id) && !d.uses(x.id))) {
+        d.exercises = d.exercises.filter((x) => x !== e);
+        d.bin({ id: e.id, at: d.now, kind: "exercise", exercise: e, gone: [], taken: [], plans: [] });
+      }
+      d.bin({ id, at: d.now, kind: "workout", workout: w });
       return { workout, message: savedWords("Deleted", workout, today()), undo: takeBack(id, workout.title) };
     });
   },

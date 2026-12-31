@@ -54,7 +54,9 @@ export function coming(people: readonly Contact[], today: string, within: number
       if (!isRealDay(date)) continue;
       // A named day in a year still to come starts in that year.
       const next = nextOf(date, from, date.year ?? 0);
-      found.push({ id, name, kind: "date", day: written(numberOf(next)), inDays: numberOf(next) - from, label: date.label });
+      // How many years it is, for a day that has its year: a wedding day, or the day somebody died.
+      const years = date.year === undefined ? 0 : next.year - date.year;
+      found.push({ id, name, kind: "date", day: written(numberOf(next)), inDays: numberOf(next) - from, label: years >= 1 && years <= 200 ? `${date.label}, ${years} ${years === 1 ? "year" : "years"}` : date.label });
     }
   }
   return found.filter((c) => c.inDays <= within).sort((a, b) => a.inDays - b.inDays || compareNames(a.name, b.name));

@@ -205,3 +205,15 @@ describe("a narrow pane", () => {
     await settle();
   });
 });
+
+it("says while a run goes on whether the first failure stops it", async () => {
+  v = await draw(() => new Promise(() => {}), { before: (m) => { m.addPractice(); } });
+  const id = must(v.m.state.sets[0]).id;
+  void v.m.runAll(id); await settle();
+  expect(v.text()).toContain("A failure does not stop the others.");
+  v.m.stopRun();
+  v.m.changeSet(id, (c) => ({ ...c, stopOnFail: true }));
+  void v.m.runAll(id); await settle();
+  expect(v.text()).toContain("The first failure stops the run.");
+  expect(v.text()).not.toContain("A failure does not stop the others.");
+});

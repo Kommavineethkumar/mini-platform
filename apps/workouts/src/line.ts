@@ -296,12 +296,14 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   const text = raw.slice(0, LINE_MAX).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}]+/gu, "\n").trim();
   const day = takeDay(text, today);
   if ((day && day.date > today) || /\btomorrow\b/i.test(text)) return { ok: false, help: "That day is still to come. This line is for what you have done." };
-  if (!day && noSuchDay(text)) return { ok: false, help: `There is no such day. Write one like ${sayDate(3, "December")}.` };
+  if (!day && noSuchDay(text, today)) return { ok: false, help: `There is no such day. Write one like ${sayDate(3, "December")}.` };
   const effort: string[] = [], done = (day?.rest ?? text).replace(EFFORT, (_all, word, n, n2, word2) => { effort.push(`${String(word ?? word2).toUpperCase()} ${n ?? n2}`); return " "; }).trim();
   // A weight is kept to two decimals, and nobody measures metres in thousandths, so three digits after a comma are thousands: "1,000 lb", "1,500 m".
   const line = spread(SPOKEN.reduce((t, [re, min]) => t.replace(re, min), done)).replace(/(?<![\d.,])([12])[.,](\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)|(?<![\d.,])(\d{1,3})[.,](\d{3})(?=\s*m(?:et(?:er|re)s?)?\b)/gi, (_all, a, b, c, d) => `${a ?? c}${b ?? d}`)
     .replace(/(\d),(\d{1,3})(?=\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|miles?|h|hours?|min)\b)/gi, "$1.$2").replace(/(\d),(5|25|75)(?=\s*[x×*]\s*\d)/g, "$1.$2").replace(/((?:@|\bat )\s*\d+),(5|25|75)\b/gi, "$1.$2")
-    .replace(/(\d)\/(?=\d)/g, "$1, ");
+    .replace(/(\d)\/(?=\d)/g, "$1, ")
+    // "Weighted dips +10 kg 3x5": weight that was added is written down as it is.
+    .replace(/(^|\s)\+(?=[\d.]*\d\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1");
   if (!/\d/.test(line)) return { ok: false, help: text ? howMuch(units) : `Type what you did, like ${exampleIn(units)}.` };
   if (/\d\s*(?:\/|per )\s*(?:km|mi|k\b)/i.test(line)) return { ok: false, help: `Write the whole time and not the pace, like ${exampleIn(units)}.` };
   const groups: { names: string[]; parts: Part[] }[] = [];

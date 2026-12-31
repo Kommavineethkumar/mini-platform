@@ -41,7 +41,7 @@ function OneRun({ m, set, side, ways }: { m: Tests; set: Collection; side: boole
           <h2 data-tone={over}>{head}</h2>
           <p class="sr-only" role="status">{res ? says : ""}</p>
           {rest && <p class="ts-run-rest">{rest}</p>}
-          <p class="muted">{going ? "They run in turn. A failure does not stop the others." : res ? `Took ${sayMs(res.ms)}` : past ? `${whenOf(past.at)}${past.by ? ", started by the Agent" : ""}` : `${sayTests(set)} to run, top to bottom.`}</p>
+          <p class="muted">{going ? `They run in turn. ${set.stopOnFail ? "The first failure stops the run." : "A failure does not stop the others."}` : res ? `Took ${sayMs(res.ms)}` : past ? `${whenOf(past.at)}${past.by ? ", started by the Agent" : ""}` : `${sayTests(set)} to run, top to bottom.`}</p>
         </div>
         <div class="ts-run-do">
           {res && !res.stopped && <Button icon="copy" onClick={() => void copy()}>Copy report</Button>}

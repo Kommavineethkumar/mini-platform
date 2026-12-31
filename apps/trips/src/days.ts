@@ -1,7 +1,7 @@
 // Calendar days as `YYYY-MM-DD`, times as `HH:MM`, and the plain words for them. Pure. A day is counted by its calendar place, never
 // by hours, so a clock change neither skips nor repeats one. The words are written here, not by Intl: the worker's runtime has none.
 
-import { addDays, dayParts as parts, daySerial as serial, daysBetween, isDay, localDay, MONTHS, padDay as pad, sayDate, sayDaysOf, SHORT_MONTHS as SHORT, weekdayOf } from "@mini/sdk/days";
+import { addDays, addMonths, dayParts as parts, daySerial as serial, daysBetween, isDay, localDay, MONTHS, padDay as pad, sayDate, sayDaysOf, SHORT_MONTHS as SHORT, weekdayOf } from "@mini/sdk/days";
 export { addDays, daysBetween, isDay, localDay, MONTHS };
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 /** The person's own time of day at `at`, as `HH:MM`. */
@@ -44,20 +44,25 @@ export function rangeText(from: string, to: string, today: string): string {
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+/** The months of the calendar that are over between two days: 31 December to 31 May is five. */
+function wholeMonths(a: string, b: string): number {
+  const [y1, m1] = parts(a), [y2, m2] = parts(b), n = (y2 - y1) * 12 + m2 - m1;
+  return addMonths(a, n) > b ? n - 1 : n;
+}
+const longSpan = (months: number): string => (months < 24 ? count(months, "month") : count(Math.floor(months / 12), "year"));
+
 /** "today", "tomorrow", "in 9 days", "in 7 weeks", "in 5 months". */
 export function aheadText(day: string, today: string): string {
-  const n = daysBetween(today, day);
+  const n = daysBetween(today, day), months = wholeMonths(today, day);
   if (n <= 0) return "today";
   if (n === 1) return "tomorrow";
   if (n < 28) return `in ${n} days`;
-  if (n < 90) return `in ${count(Math.floor(n / 7), "week")}`;
-  return `in ${n < 700 ? count(Math.floor(n / 30.4), "month") : count(Math.floor(n / 365), "year")}`;
+  return `in ${months < 3 ? count(Math.floor(n / 7), "week") : longSpan(months)}`;
 }
 /** "yesterday", "3 days ago", "5 weeks ago", "4 months ago", "2 years ago". */
 export function agoText(day: string, today: string): string {
   const n = daysBetween(day, today);
   if (n <= 1) return "yesterday";
   if (n < 14) return `${n} days ago`;
-  if (n < 70) return `${count(Math.floor(n / 7), "week")} ago`;
-  return `${n < 700 ? count(Math.floor(n / 30.4), "month") : count(Math.floor(n / 365), "year")} ago`;
+  return `${n < 70 ? count(Math.floor(n / 7), "week") : longSpan(wholeMonths(day, today))} ago`;
 }

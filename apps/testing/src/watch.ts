@@ -54,6 +54,11 @@ export class Watching {
     if (!gone) return;
     try { await dropTime(m.host.cap, id); await dropWatch(m.host.cap, id); m.put({ watches, times }); } catch (e) { m.say(`It still runs by itself. ${explain(e)}`, undefined, true); }
   }
+  /** With the Undo of a deleted collection, it runs by itself again as it did. */
+  async back(id: string, w: Watch): Promise<void> {
+    const { m } = this;
+    try { await saveWatch(m.host.cap, id, w); if (!w.stopped) await setTime(m.host.cap, id, w.every); m.put({ watches: { ...m.state.watches, [id]: w }, times: await loadTimes(m.host.cap) }); } catch (e) { m.say(`It does not run by itself any more. ${explain(e)}`, undefined, true); }
+  }
   /** A collection beside this one with only what reads, which may run by itself. */
   copyThatReads(c: Collection): void { this.m.addSet({ ...c, id: newId("c"), name: `${c.name}, only reading`, requests: c.requests.filter((r) => !changesData(r)).map(copyReq) }); const { set } = this.m.state; if (set) this.m.showRun(set); }
 }

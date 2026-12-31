@@ -241,8 +241,10 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     return () => { live = false; };
   }, [store, viewerScope, settings.followActiveByDefault]);
 
+  const noteRef = useRef<(text: string) => void>(() => {});
   useEffect(() => source.start({
     command:setCommandLifecycle,
+    note: (text) => noteRef.current(text),
     snapshot: (s) => { setSnapshot(s); setLoaded(true); },
     pairing: (p) => setPairing(livePhones(p, Date.now())),
     state: (c, e) => { setConn(c); setConnError(e); if (c === "unpaired") setLoaded(false); },
@@ -259,6 +261,8 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     if (t) clearTimeout(t);
     timers.current.set("notice", setTimeout(() => setNotice(null), noticeMs(text, kind)));
   }, []);
+
+  noteRef.current = (text) => say(text, "err");
 
   useEffect(() => {
     if (draft && !sheet) {

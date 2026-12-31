@@ -1,5 +1,5 @@
 // What a person fills in, beside the code it makes. The code is drawn here as they type; nothing is kept until they save it.
-import { Button, Checkbox, Field, Icon, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, Disclosure, Field, Icon, Select, TextArea } from "@mini/kit";
 import { useMemo, useRef } from "preact/hooks";
 import { explain } from "./api";
 import { asKind, asLink, contentOf, type Fields, isBlank, KIND_WORDS, type Kind, KINDS, nameFor, fieldsFor, type Security, type TextField } from "./core";
@@ -38,8 +38,10 @@ export function Maker({ draft, of, onChange, onLinked, onKind, onSave, onLarge, 
           {field("network", "Network name", { hint: "Exactly as phones show it, capital letters too." })}
           <Select label="Security" value={fields.security ?? "wpa"} options={SECURITY} onChange={(security) => set({ security })} />
           {fields.security !== "none" && field("password", "Password", { hint: "Anyone who scans the code can join the network." })}
+          <Disclosure key={`${of}wifi`} title="More" defaultOpen={!!fields.hidden}><Checkbox label="The network is hidden" checked={!!fields.hidden} onChange={(hidden) => set({ hidden })} /></Disclosure>
         </>}
-        {kind === "contact" && <>{field("person", "Name")}{field("phone", "Phone", { type: "tel" })}{field("email", "Email", { type: "email" })}{field("company", "Company")}{field("website", "Website")}</>}
+        {kind === "contact" && <>{field("person", "Name")}{field("phone", "Phone", { type: "tel" })}{field("email", "Email", { type: "email" })}{field("company", "Company")}{field("website", "Website")}
+          <Disclosure key={`${of}card`} title="More" defaultOpen={!!(fields.job || fields.address)}><div class="qr-form">{field("job", "Job title")}{field("address", "Address")}</div></Disclosure></>}
         {kind === "phone" && field("phone", "Phone number", { type: "tel", placeholder: "+44 20 7946 0958" })}
         {kind === "email" && <>{field("email", "Email address", { type: "email" })}{field("subject", "Subject (optional)")}<TextArea label="Message (optional)" rows={3} value={fields.message ?? ""} onInput={(message) => set({ message })} /></>}
         {kind === "sms" && <>{field("phone", "Phone number", { type: "tel", placeholder: "+44 20 7946 0958" })}<TextArea label="Message (optional)" rows={3} value={fields.message ?? ""} onInput={(message) => set({ message })} /></>}

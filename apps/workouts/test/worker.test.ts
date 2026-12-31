@@ -422,6 +422,26 @@ describe("what comes back after more was changed", () => {
     await undo(gone.undo);
     expect(await recent()).toEqual(["12-23 Cable crunch: 12, 12, 12 reps", "12-23 Cable crunch (earlier): 30 kg × 10, 10, 10"]);
   });
+  it("takes back a name typed wrong with the workout it came with, and brings both back", async () => {
+    const names = async () => (await run("workouts.exercise.list.v1", {})).exercises.map((e) => e.name).sort();
+    await log("cable crunch 30 kg 3x10");
+    const typo = await run("workouts.log.v1", { text: "bnch pres 60 kg 3x8, cable crunch 30 kg 3x10" });
+    expect(await names()).toEqual(["Bnch pres", "Cable crunch"]);
+    const gone = await undo(typo.undo) as { undo: Parameters<typeof undo>[0] };
+    expect(await names()).toEqual(["Cable crunch"]);
+    await undo(gone.undo);
+    expect(await names()).toEqual(["Bnch pres", "Cable crunch"]);
+    expect((await recent())[0]).toBe("12-23 Bnch pres, Cable crunch: 60 kg × 8, 8, 8; 30 kg × 10, 10, 10");
+  });
+  it("leaves a new exercise that something uses by now", async () => {
+    const first = await run("workouts.log.v1", { text: "sled push 80 kg 3x10" });
+    await run("workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Sled push", sets: 3 }] });
+    await undo(first.undo);
+    expect((await run("workouts.exercise.list.v1", {})).exercises.map((e) => e.name)).toEqual(["Sled push"]);
+    // One deleted by hand says nothing of its exercise: that stays, as it did.
+    await run("workouts.delete.v1", { id: await log("ran 5 km") });
+    expect((await run("workouts.exercise.list.v1", {})).exercises.map((e) => e.name)).toContain("Run");
+  });
   it("brings a workout, a plan or the one under way back with an exercise deleted after it", async () => {
     const w = await run("workouts.delete.v1", { id: await log("cable crunch 30 kg 3x10") });
     const { plan } = await run("workouts.plan.save.v1", { name: "Core", exercises: [{ name: "Cable crunch", sets: 3 }] });

@@ -87,6 +87,17 @@ it("an untouched file with Windows endings and tabs is saved byte for byte; an e
   expect(mocks.write.mock.calls[1]?.[1]).toBe(text.replace("all", "ALL"));
 }, 30_000);
 
+it("a .tsv keeps the empty cells its rows end with, whatever the project says about spaces at line ends", async () => {
+  await mount({ ".editorconfig": "[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n", "a.tsv": "name\tnote\tdue\nLamp\t\t\nDesk\tnew\t" });
+  await open("a.tsv");
+  await vi.waitFor(() => expect(mocks.read).toHaveBeenCalledWith(`${WORKSPACE}/.editorconfig`), slow);
+  await act(async () => { await new Promise((r) => { setTimeout(r, 50); }); });
+  await act(async () => { editor().dispatch({ changes: { from: 0, to: 4, insert: "item" } }); });
+  await save();
+  await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledOnce(), slow);
+  expect(mocks.write.mock.calls[0]?.[1]).toBe("item\tnote\tdue\nLamp\t\t\nDesk\tnew\t\n");
+}, 30_000);
+
 it("the project's settings win over the file's own lines, and a Save of an edited file follows them", async () => {
   await mount({ ".editorconfig": "root = true\n[*.ts]\nindent_style = tab\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n", "a.ts": "if (a) {\n  b();  \n}" });
   await open("a.ts");

@@ -141,6 +141,22 @@ describe("what is here already", () => {
     expect((await book()).works).toEqual(["2026-12-04 Wash - 5"]);
     expect(await refusal("vehicles.import.undo.v1", { id: r.id })).toBe("That import can no longer be taken back.");
   });
+  it("adds nothing twice when the same file comes again, also where it was not taken as it stands", async () => {
+    const id = await car();
+    // The odometer of the tyres does not fit, so they came without it; a spreadsheet hands over 35.12 with what counting in fractions left behind.
+    const text = "Date,Odometer,Litres,Full\n2026-11-01,1000,35.120000000000005,yes\n2026-12-01,1500,30,yes\n", works = "Date,Odometer,Cost,Service\n2026-11-15,99300,8000,Tyres\n";
+    const both = `##Refuelling\n${text}##Service\n${works}`;
+    expect(await run("vehicles.import.v1", { text: both, vehicle: id })).toMatchObject({ added: 3 });
+    expect((await book()).works).toEqual(["2026-11-15 Tyres - 8000"]);
+    expect(await run("vehicles.import.preview.v1", { text: both, vehicle: id })).toMatchObject({ adds: 0, message: "Nothing to add." });
+  });
+  it("reads a table that calls the odometer Km and what was paid Amount", async () => {
+    const id = await car(), read = async (text: string) => { const r = await run("vehicles.import.v1", { text, vehicle: id }); const f = (await run("vehicles.get.v1", { vehicle: id })).fills.map((x) => [x.odometer, x.amount, x.cost]); await run("vehicles.import.undo.v1", { id: r.id }); return f; };
+    const rows = "2026-12-01,12000,32.5,3250\n2026-12-15,12600,30,3000\n", want = [[12600, 30, 3000], [12000, 32.5, 3250]];
+    for (const head of ["Date,Km,Litres,Amount", "Date,Odometer km,Qty,Amount paid", "Date,KM reading,Petrol,Amount"]) expect(await read(`${head}\n${rows}`), head).toEqual(want);
+    // With no other column for it, the amount is how much went in.
+    expect((await read("Date,Odometer,Amount\n2026-12-01,12000,32.5\n"))).toEqual([[12000, 32.5, undefined]]);
+  });
   it("fits new readings between the ones that are here, and brings years at once", async () => {
     const id = await car();
     await run("vehicles.fill.v1", { odometer: 5000, amount: 10, day: "2026-06-01" });

@@ -8,7 +8,7 @@ import { chosenIn, type Kind, kindOf, KINDS } from "./kinds";
 
 /** Both days are in it. */
 export interface Range { from: string; to: string }
-export const PERIODS = ["all", "this-month", "last-month", "this-year"] as const;
+export const PERIODS = ["all", "this-month", "last-month", "this-year", "last-year"] as const;
 export type Period = (typeof PERIODS)[number];
 export const isPeriod = (v: unknown): v is Period => PERIODS.some((p) => p === v);
 
@@ -30,6 +30,7 @@ export function rangeOf(period: Period, span: Range | null, today: string): Rang
   if (period === "this-month") return monthRange(monthOf(today));
   if (period === "last-month") return monthRange(monthBefore(monthOf(today)));
   if (period === "this-year") return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31` };
+  if (period === "last-year") { const year = Number(today.slice(0, 4)) - 1; return { from: `${year}-01-01`, to: `${year}-12-31` }; }
   return span ?? { from: today, to: today };
 }
 
@@ -56,9 +57,9 @@ export function earlierThan(period: Period | null, range: Range, span: Range | n
     // On the last day of a month all of the one before counts, also when that is longer.
     return over || today === range.to ? make(whole, name, LATE_START) : make({ from: whole.from, to: min(whole.to, `${month}-${today.slice(8)}`) }, `the same days of ${name}`, LATE_START);
   }
-  if (period === "this-year") {
+  if (period === "this-year" || period === "last-year") {
     const year = String(Number(range.from.slice(0, 4)) - 1), month = `${year}${today.slice(4, 7)}`, end = min(lastDayOf(month), `${month}${today.slice(7)}`);
-    return today === range.to ? make({ from: `${year}-01-01`, to: `${year}-12-31` }, year, LATE_START) : make({ from: `${year}-01-01`, to: end }, `the same days of ${year}`, LATE_START);
+    return over || today === range.to ? make({ from: `${year}-01-01`, to: `${year}-12-31` }, year, LATE_START) : make({ from: `${year}-01-01`, to: end }, `the same days of ${year}`, LATE_START);
   }
   const days = lengthOf(now);
   return make({ from: addDays(now.from, -days), to: addDays(now.from, -1) }, days === 1 ? "the day before" : `the ${days} days before`, 0);

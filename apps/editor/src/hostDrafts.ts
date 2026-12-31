@@ -13,8 +13,8 @@ interface HostKv extends SessionKv {
 
 /** What a text with no file yet needs beside its words, to come back as the tab it was. */
 export interface SnippetAbout { name: string; lang?: string; sourceUrl?: string; saveAs?: string }
-export interface FileDraft extends Draft { external?: boolean; base?: string; about?: SnippetAbout }
-export interface KeptSnippet extends SnippetAbout { path: string; text: string; at: number }
+export interface FileDraft extends Draft { external?: boolean; base?: string; about?: SnippetAbout; /** The file's lines end the Windows way. `text` holds only "\n", and a file deleted since can't be asked. */ crlf?: boolean }
+export interface KeptSnippet extends SnippetAbout { path: string; text: string; at: number; crlf?: boolean }
 // Coarse file timestamps can hide two edits in one second. Detect ordinary content
 // changes without storing a second full copy of the disk text in every draft.
 export function baseRevision(text: string): string {
@@ -142,8 +142,8 @@ export class HostDraftStore {
     } catch { return false; }
   }
 
-  save(ws: string, path: string, text: string, mtime: number, external = false, base?: string, about?: SnippetAbout) {
-    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}), ...(about ? { about } : {}) });
+  save(ws: string, path: string, text: string, mtime: number, external = false, base?: string, about?: SnippetAbout, crlf = false) {
+    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}), ...(about ? { about } : {}), ...(crlf ? { crlf: true } : {}) });
   }
 
   /** The files that have a draft: each holds edits that were neither saved nor given up. */
@@ -158,7 +158,7 @@ export class HostDraftStore {
       const path = `${SNIPPET}${key.slice(SNIPPET_PREFIX.length)}`, { name, lang, sourceUrl, saveAs } = value.about, id = entry(ws, path);
       if (!this.base.has(id)) this.base.set(id, { kept: raw as Kept, text: value.text });
       const word = (v: unknown) => (typeof v === "string" ? v : undefined);
-      return [{ path, text: value.text, at: value.at, name, lang: word(lang), sourceUrl: word(sourceUrl), saveAs: word(saveAs) }];
+      return [{ path, text: value.text, at: value.at, name, lang: word(lang), sourceUrl: word(sourceUrl), saveAs: word(saveAs), ...(value.crlf === true ? { crlf: true } : {}) }];
     }).sort((a, b) => a.at - b.at);
   }
 

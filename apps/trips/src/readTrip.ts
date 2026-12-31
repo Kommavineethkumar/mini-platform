@@ -30,12 +30,15 @@ const ranges = (to: string): string[] => [
   // "3 May to 7", where nothing else is said of the 7: "3 May - 4 people" is one day.
   `${dayFirst(1)}${to}${WEEKDAY}${day(2)}${year(2)}(?=\\s*(?:$|[,;.)]))`,
 ];
+const NAMED = (n: 1 | 2): string => `(?<!\\b(?:good|easter) )(?<w${n}>mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?(?![\\p{L}\\d])`;
 /** Ranges come before single days, so that no range is read as one of its days. */
 const DAYS = [
   ...ranges(TO), ...ranges("\\s*(?:and|&)\\s*").map((days) => `between ${days}`),
   iso(1),
   dayFirst(1), monthFirst(1),
   "(?<weekend>this|next) weekend\\b", "(?<near>today|tomorrow)\\b",
+  // "friday to sunday", "from friday for 3 nights". A day of the week alone can be a name, like Sunday lunch.
+  `${NAMED(1)}${TO}${NAMED(2)}`, `(?:on|from|this) ${NAMED(1)}`,
 ].map((days) => new RegExp(`${LEAD}(?<![\\p{L}\\d-]|\\d[/.])${days}`, "iu"));
 const STAY = /^,?\s*(?:for )?(?:a|(\d{1,3})) (night|day|week)s?\b/i;
 /** The same in front of the day: "for 4 nights from 3 May". Without "for" only before "from", else it can be a name. */
@@ -77,6 +80,12 @@ function near(p: Parts, nights: number, today: string): Range {
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay(), sat = addDays(today, (weekday === 0 ? -1 : 6 - weekday) + (p.weekend.toLowerCase() === "next" ? 7 : 0));
     return { from: sat, to: addDays(sat, 1) };
   }
+  if (p.w1) {
+    // The next such day, and today when it is one.
+    const next = (name: string, after: string): string => addDays(after, (["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(name.slice(0, 3).toLowerCase()) - new Date(`${after}T00:00:00Z`).getUTCDay() + 7) % 7);
+    const from = next(p.w1, today);
+    return { from, to: p.w2 ? next(p.w2, addDays(from, 1)) : addDays(from, nights) };
+  }
   const from = addDays(today, p.near?.toLowerCase() === "today" ? 0 : 1);
   return { from, to: addDays(from, nights) };
 }
@@ -87,7 +96,7 @@ function span(text: string, today: string): (Range & { at: number; end: number }
   for (const days of DAYS) {
     const m = days.exec(text), p: Parts | undefined = m?.groups;
     if (!m || !p) continue;
-    const end = m.index + m[0].length, one = !p.d2 && !p.weekend, stay = one ? STAY.exec(text.slice(end)) : null;
+    const end = m.index + m[0].length, one = !p.d2 && !p.weekend && !p.w2, stay = one ? STAY.exec(text.slice(end)) : null;
     const said = one && !stay ? STAY_BEFORE.exec(text.slice(0, m.index)) : null, before = said && (said[1] || /^\W*from\b/i.test(m[0])) ? said : null;
     const unit = (stay?.[2] ?? before?.[3])?.toLowerCase(), count = Number(stay?.[1] ?? before?.[2] ?? 1);
     const nights = !unit ? 0 : unit === "week" ? count * 7 : unit === "day" ? Math.max(0, count - 1) : count;

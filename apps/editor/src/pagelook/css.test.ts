@@ -61,4 +61,11 @@ describe("changing one value", () => {
     expect(set(more, ".hero-cta", "border-radius", null)).toBe(CSS.replace("!important }", "!important; }"));
     expect(set(two, ".hero, .top > a:hover", "gap", null)).toBe(CSS);
   });
+  it("a value that begins with the property's own name goes whole", () => {
+    expect(set("a {\n  color: color-mix(in srgb, red, blue);\n  gap: 2px;\n}", "a", "color", null)).toBe("a {\n  gap: 2px;\n}");
+  });
+  it("keeps Windows line breaks in a rule that was empty", () => {
+    expect(set("b {\r\n}\r\n.empty {}\r\n", ".empty", "color", "red")).toBe("b {\r\n}\r\n.empty {\r\n  color: red;\r\n}\r\n");
+    expect(set(".empty {\r\n}\r\n", ".empty", "color", "red")).toBe(".empty {\r\n  color: red;\r\n}\r\n");
+  });
 });

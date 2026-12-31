@@ -75,3 +75,29 @@ it("says under Sites how the posts are found, and when they are no longer found"
   expect(problemWords({ ...base, problem: "Mini no longer finds the posts on this page" })).toBe("Mini no longer finds the posts on this page. It last found them 5 hours ago.");
   expect(problemWords({ ...base, problem: "Didn't answer" })).toBe("Didn't answer. It last answered 5 hours ago.");
 });
+
+it("offers the saved page also for the address as a phone shares it", async () => {
+  await start();
+  const page = must(host.now.data.saved.find((p) => !p.auto));
+  await add(`${page.title} ${page.url.replace("https://", "https://www.")}?utm_source=phone`);
+  expect(button("Read saved page")).toBeTruthy();
+});
+
+it("saves a saved page as a file of the person's own", async () => {
+  let saved: Blob | undefined, name = "";
+  vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { saved = b as Blob; return "blob:x"; });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+  try {
+    await start(); await press("Saved");
+    await press("More for Bread for people who are busy until Thursday"); await press("Save as a file"); await settle(100);
+    expect(name).toBe("Bread for people who are busy until Thursday.md");
+    expect(await must(saved).text()).toMatch(/^# Bread for people who are busy until Thursday\n\nThe Slow Kitchen, [^\n]+\n\n<https:\/\/slowkitchen\.example\/bread>\n\n[\s\S]*## Monday, two minutes\n\n/);
+  } finally { vi.restoreAllMocks(); }
+});
+
+it("sends the address of a post or a saved page to an app the person picks", async () => {
+  await start(); await press("More for Council votes to keep the old lighthouse lit"); await press("Send to…");
+  expect(host.now.shared.at(-1)).toEqual({ intent: "share.url", choose: true, data: { url: expect.stringMatching(/^https:/), title: "Council votes to keep the old lighthouse lit" } });
+  await press("Saved"); await press("More for In praise of the short queue"); await press("Send to…");
+  expect(host.now.shared.at(-1)).toMatchObject({ choose: true, data: { url: "https://pedestrian.example/queues", title: "In praise of the short queue" } });
+});

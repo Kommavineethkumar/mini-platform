@@ -1,10 +1,10 @@
 // What the text in a code means, in plain words, before anything is opened: what it is, the parts a person should see, what to be
 // careful about, and the same code as something this app can make. Pure. Nothing here opens, calls, pays or joins.
-import { asLink, contentOf, type Fields, type Kind, rupees, type Security } from "./core";
+import { asLink, contentOf, type Fields, type Kind, MAX_BYTES, rupees, type Security } from "./core";
 import { daysOf, momentOf, zoneHere } from "./event";
 
 export interface Fact { label: string; value: string; /** Shown only when the person asks: a password. */ secret?: true }
-export interface Meaning { kind: Kind; /** For the picture beside it when it is none of the kinds this app makes. */ other?: "event" | "place" | "key" | "money"; title: string; facts: Fact[]; warnings: string[]; fields: Fields; /** A web address, when it is one. */ link?: string }
+export interface Meaning { kind: Kind; /** For the picture beside it when it is none of the kinds this app makes. */ other?: "event" | "place" | "key" | "money"; title: string; facts: Fact[]; warnings: string[]; fields: Fields; /** A web address, when it is one. */ link?: string; /** The form cannot say all that is in the code: made again, it keeps its text as it is. */ whole?: true }
 
 const cut = (s: string, most: number): string => { const all = [...s]; return all.length > most ? `${all.slice(0, most - 1).join("")}…` : s; };
 const facts = (...all: [string, string | undefined, true?][]): Fact[] => all.flatMap(([label, value, secret]) => (value?.trim() ? [{ label, value, ...(secret ? { secret } : {}) }] : []));
@@ -15,12 +15,16 @@ function asked(q: string): Map<string, string> {
   for (const part of q.split("&")) { const at = part.indexOf("="), key = decoded(at < 0 ? part : part.slice(0, at)).toLowerCase(); if (key && !out.has(key)) out.set(key, at < 0 ? "" : decoded(part.slice(at + 1))); }
   return out;
 }
-/** "T:WPA;S:Home\;1;;" in its parts: a mark behind a backslash belongs to the words. */
-function marked(body: string): Map<string, string> {
+/** "T:WPA;S:Home\;1;;" in its parts: a mark behind a backslash belongs to the words. `quoted`: some makers put a Wi-Fi name in quotation marks,
+ *  which are none of it; those of a name itself stand behind a backslash. */
+function marked(body: string, quoted = false): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [, key = "", value = ""] of body.matchAll(/([A-Za-z]+):((?:\\[\s\S]|[^;\\])*)(?:;|$)/g)) if (!out.has(key.toUpperCase())) out.set(key.toUpperCase(), value.replace(/\\([\s\S])/g, "$1"));
+  for (const [, key = "", value = ""] of body.matchAll(/([A-Za-z]+):((?:\\[\s\S]|[^;\\])*)(?:;|$)/g)) if (!out.has(key.toUpperCase())) out.set(key.toUpperCase(), (quoted ? value.replace(/^"((?:\\[\s\S]|[^"\\])*)"$/, "$1") : value).replace(/\\([\s\S])/g, "$1"));
   return out;
 }
+
+/** Whether a code says more than the parts named here, which are the ones the form has. */
+const beyond = (parts: Map<string, string>, known: string): boolean => [...parts].some(([k, v]) => v.trim() && !known.split(" ").includes(k));
 
 /** The words of a card or an event: a backslash with an n is a new line, and with anything else only that. Read in one go, for “\\n” is a backslash and an n. */
 const unmarked = (s: string): string => s.replace(/\\([\s\S])/g, (_, c: string) => (c === "n" || c === "N" ? " " : c)).trim();
@@ -44,17 +48,25 @@ function link(text: string, u: URL): Meaning {
   return { kind: "text", title: `A link to ${u.hostname.replace(/^www\./, "")}`, facts: facts(["Site", u.host], ["Address", text]), warnings: linkWarnings(u), fields: { text }, link: u.href };
 }
 function wifi(text: string): Meaning | null {
-  const p = marked(text.slice(5)), network = p.get("S");
+  const p = marked(text.slice(5), true), network = p.get("S");
   if (!network) return null;
   const type = (p.get("T") ?? "").toUpperCase(), password = p.get("P") ?? "", security: Security = !password || type === "NOPASS" ? "none" : type === "WEP" ? "wep" : "wpa";
-  return { kind: "wifi", title: `Wi-Fi: ${cut(network, 40)}`, facts: facts(["Network", network], ["Security", { wpa: "Password (WPA)", wep: "Password (WEP, old and easy to break)", none: "No password" }[security]], ["Password", security === "none" ? "" : password, true]),
-    warnings: security === "none" ? ["This network has no password, so others near it may read what is sent."] : [], fields: { network, security, ...(security === "none" ? {} : { password }) } };
+  const hidden = /^true$/i.test(p.get("H") ?? ""), whole = beyond(p, "T S P H") || !/^(?:|NOPASS|WEP|WPA|WPA2|WPA\/WPA2)$/.test(type);
+  return { ...(whole ? { whole } : {}), kind: "wifi", title: `Wi-Fi: ${cut(network, 40)}`, facts: facts(["Network", network], ["Security", { wpa: "Password (WPA)", wep: "Password (WEP, old and easy to break)", none: "No password" }[security]], ["Shows its name", hidden ? "No, it is a hidden network" : ""], ["Password", security === "none" ? "" : password, true]),
+    warnings: security === "none" ? ["This network has no password, so others near it may read what is sent."] : [], fields: { network, security, ...(security === "none" ? {} : { password }), ...(hidden ? { hidden } : {}) } };
 }
-function person(name: string, f: Fields, more: Fact[] = []): Meaning {
-  return { kind: "contact", title: `Contact: ${cut(name || f.company || "no name", 40)}`, facts: [...facts(["Name", name], ["Company", f.company], ["Phone", f.phone], ["Email", f.email], ["Website", f.website]), ...more], warnings: [], fields: { person: name || f.company, ...f } };
+function person(name: string, f: Fields, more: Fact[], whole: boolean): Meaning {
+  return { ...(whole ? { whole } : {}), kind: "contact", title: `Contact: ${cut(name || f.company || "no name", 40)}`, facts: [...facts(["Name", name], ["Company", f.company], ["Job", f.job], ["Phone", f.phone], ["Email", f.email], ["Website", f.website], ["Address", f.address]), ...more], warnings: [], fields: { person: name || f.company, ...f } };
 }
+/** Old phones write letters beyond English as "=C3=A9", over several lines that end in "=", in letters they name. */
+const unquoted = (card: string): string => card.replace(/^([^:\r\n]*;(?:ENCODING=)?QUOTED-PRINTABLE[^:\r\n]*:)((?:.*=\r?\n)*.*)$/gim, (all, head: string, body: string) => {
+  const bytes: number[] = [];
+  for (const [, code, plain = ""] of body.replace(/=\r?\n/g, "").matchAll(/=([\dA-F]{2})|([\s\S])/giu)) if (code) bytes.push(Number.parseInt(code, 16)); else bytes.push(...new TextEncoder().encode(plain));
+  try { return head + new TextDecoder(/CHARSET=([\w-]+)/i.exec(head)?.[1] ?? "utf-8").decode(new Uint8Array(bytes)).replace(/\r?\n/g, "\\n"); } catch { return all; }
+});
+const CARD_PARTS = new Set("BEGIN END VERSION N FN ORG TITLE TEL EMAIL URL ADR PRODID REV UID".split(" "));
 function vcard(text: string): Meaning | null {
-  const rows = text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/), all = new Map<string, string[]>();
+  const rows = unquoted(text).replace(/\r?\n[ \t]/g, "").split(/\r?\n/), all = new Map<string, string[]>();
   for (const l of rows) {
     const m = /^(?:[\w-]+\.)?([\w-]+)([^:]*):(.*)$/s.exec(l);
     if (!m) continue;
@@ -64,21 +76,23 @@ function vcard(text: string): Meaning | null {
   const one = (k: string) => unmarked((all.get(k)?.[0] ?? "").replace(/^(?:tel|mailto):/i, ""));
   // The family name comes first in N; a person reads it the other way round.
   const parts = partsOf(all.get("N")?.[0] ?? ""), name = one("FN") || [parts[3], parts[1], parts[2], parts[0], parts[4]].filter(Boolean).join(" ");
-  const company = partsOf(all.get("ORG")?.[0] ?? "").filter(Boolean).join(", "), f: Fields = {};
-  for (const [k, v] of [["company", company], ["phone", one("TEL")], ["email", one("EMAIL")], ["website", one("URL")]] as const) if (v) f[k] = v;
+  const company = partsOf(all.get("ORG")?.[0] ?? "").filter(Boolean).join(", "), address = partsOf(all.get("ADR")?.[0] ?? "").filter(Boolean).join(", "), f: Fields = {};
+  for (const [k, v] of [["company", company], ["job", one("TITLE")], ["address", address], ["phone", one("TEL")], ["email", one("EMAIL")], ["website", one("URL")]] as const) if (v) f[k] = v;
   if (!name && !Object.keys(f).length) return null;
-  const others = (k: string) => (all.get(k) ?? []).slice(1).map((v) => unmarked(v.replace(/^(?:tel|mailto):/i, ""))).join(", "), address = partsOf(all.get("ADR")?.[0] ?? "").filter(Boolean).join(", ");
-  return person(name, f, facts(["Job", one("TITLE")], ["Other phones", others("TEL")], ["Other emails", others("EMAIL")], ["Address", address], ["Note", one("NOTE")]));
+  const others = (k: string) => (all.get(k) ?? []).slice(1).map((v) => unmarked(v.replace(/^(?:tel|mailto):/i, ""))).join(", ");
+  const whole = [...all].some(([k, v]) => { const said = v.filter((x) => x.replace(/;/g, "").trim()); return said.length > 1 || (said.length > 0 && !CARD_PARTS.has(k)); });
+  return person(name, f, facts(["Other phones", others("TEL")], ["Other emails", others("EMAIL")], ["Note", one("NOTE")]), whole);
 }
 function mecard(text: string): Meaning | null {
   const p = marked(text.slice(7)), [family = "", given = ""] = (p.get("N") ?? "").split(","), name = [given.trim(), family.trim()].filter(Boolean).join(" "), f: Fields = {};
-  for (const [k, from] of [["company", "ORG"], ["phone", "TEL"], ["email", "EMAIL"], ["website", "URL"]] as const) { const v = p.get(from); if (v) f[k] = v; }
-  return name || Object.keys(f).length ? person(name, f, facts(["Address", p.get("ADR")], ["Note", p.get("NOTE")])) : null;
+  for (const [k, from] of [["company", "ORG"], ["phone", "TEL"], ["email", "EMAIL"], ["website", "URL"], ["address", "ADR"]] as const) { const v = p.get(from); if (v) f[k] = v; }
+  const whole = beyond(p, "N ORG TEL EMAIL URL ADR") || (text.match(/(?:^MECARD:|;)(?:TEL|EMAIL|URL|ADR):/gi)?.length ?? 0) > ["TEL", "EMAIL", "URL", "ADR"].filter((k) => p.has(k)).length;
+  return name || Object.keys(f).length ? person(name, f, facts(["Note", p.get("NOTE")]), whole) : null;
 }
 const lines = (s: string): string => s.replace(/\r\n?/g, "\n");
-function mail(to: string, subject = "", words = ""): Meaning {
+function mail(to: string, subject = "", words = "", copies = ""): Meaning {
   const message = lines(words);
-  return { kind: "email", title: `An email to ${cut(to || "someone you choose", 50)}`, facts: facts(["To", to], ["Subject", subject], ["Message", message]), warnings: [], fields: { email: to, ...(subject ? { subject } : {}), ...(message ? { message } : {}) } };
+  return { ...(copies ? { whole: true } : {}), kind: "email", title: `An email to ${cut(to || "someone you choose", 50)}`, facts: facts(["To", to], ["Copies to", copies], ["Subject", subject], ["Message", message]), warnings: [], fields: { email: to, ...(subject ? { subject } : {}), ...(message ? { message } : {}) } };
 }
 const codes = (n: string): string[] => (/[*#]/.test(n) ? [SETTINGS_CODE] : []);
 function sms(phone: string, words: string): Meaning {
@@ -90,8 +104,8 @@ function upi(text: string): Meaning | null {
   if (!id) return null;
   let amount = "";
   try { amount = p.get("am") ? rupees(p.get("am") ?? "").replace(/\.00$/, "") : ""; } catch { amount = ""; }
-  const note = p.get("tn") ?? "";
-  return { kind: "upi", title: `A payment to ${cut(payee || id, 40)}`, facts: facts(["Goes to", id], ["Name given", payee], ["Amount", amount ? `₹${amount}` : "The payer types it"], ["Note", note]),
+  const note = p.get("tn") ?? "", whole = [...p].some(([k, v]) => v && !["pa", "pn", "am", "cu", "tn"].includes(k)) || !/^(?:INR)?$/i.test(p.get("cu") ?? "") || (!!p.get("am") && !amount);
+  return { ...(whole ? { whole } : {}), kind: "upi", title: `A payment to ${cut(payee || id, 40)}`, facts: facts(["Goes to", id], ["Name given", payee], ["Amount", amount ? `₹${amount}` : "The payer types it"], ["Note", note]),
     warnings: ["Scanning this pays money out. Nobody has to scan a code or type a PIN to be paid.", "Anyone can write any name in a code. The payment app shows whose account it is."], fields: { upi: id, payee, ...(amount ? { amount } : {}), ...(note ? { note } : {}) } };
 }
 /** "20270501T100000" as a day and a time, with the zone it is told in. An event of whole days names the day after its last one as its end. */
@@ -133,7 +147,7 @@ export function meaningOf(raw: string): Meaning {
     if (/^BEGIN:V(?:EVENT|CALENDAR)/i.test(text)) return event(text);
     if (/^upi:/i.test(text)) return upi(text);
     if (/^MATMSG:/i.test(text)) { const p = marked(text.slice(7)); return mail(p.get("TO") ?? "", p.get("SUB"), p.get("BODY")); }
-    if (/^mailto:/i.test(text)) { const [to = "", q = ""] = text.slice(7).split(/\?(.*)/s), p = asked(q); return mail(decoded(to) || (p.get("to") ?? ""), p.get("subject"), p.get("body")); }
+    if (/^mailto:/i.test(text)) { const [to = "", q = ""] = text.slice(7).split(/\?(.*)/s), p = asked(q); return mail(decoded(to) || (p.get("to") ?? ""), p.get("subject"), p.get("body"), [p.get("cc"), p.get("bcc")].filter(Boolean).join(", ")); }
     const text2 = /^(?:sms|smsto|mms|mmsto):([^?:]*)(?::([\s\S]*)|\?(.*))?$/i.exec(text);
     if (text2) return sms(decoded(text2[1] ?? ""), text2[2] ?? asked(text2[3] ?? "").get("body") ?? "");
     if (/^tel:/i.test(text)) { const phone = decoded(text.slice(4)); return { kind: "phone", title: `A phone number: ${cut(phone, 30)}`, facts: facts(["Number", phone]), warnings: codes(phone), fields: { phone } }; }
@@ -143,7 +157,11 @@ export function meaningOf(raw: string): Meaning {
     if (/^(?:bitcoin|ethereum|litecoin|solana|lightning):/i.test(text)) return plain({ other: "money", title: "A payment in digital money", facts: facts(["Goes to", text]), warnings: ["Such a payment cannot be taken back. Check who gets it."] });
     return null;
   })();
-  if (known) return known;
+  if (known) {
+    // Several numbers in one message, a name that is missing: what the form would refuse is made again as the text it is.
+    try { contentOf(known.kind, known.fields); } catch { if (new TextEncoder().encode(text).length <= MAX_BYTES) known.whole = true; }
+    return known;
+  }
   const address = /^https?:\/\//i.test(text) && !/\s/.test(text) ? text : /^[^\s@]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(text) ? asLink(text) : null;
   if (address) { try { return link(text, new URL(address)); } catch { /* Not an address after all. */ } }
   return plain();

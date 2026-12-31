@@ -16,6 +16,7 @@ import { premendedOn, usePremended } from "./premended";
 import { noteSaved } from "./saved";
 import { saveFailureCard, saveFailureKind, type SaveFailureCard } from "./saveFailure";
 import { savedWords, toSave } from "./saveAll";
+import { diskUnread } from "./diskUnread";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
@@ -628,12 +629,12 @@ export function App() {
   const draftSource = (ws: string, path: string) => {
     const st = stateOf(path), base = saved.current.get(path), t = desks.tab(path);
     if (!st || !t || wsRef.current !== ws) return null;
-    if (t.draft) return t.live || !st.doc.length ? null : { text: st.doc.toString(), mtime: 0, about: { name: t.name, lang: t.lang ?? undefined, sourceUrl: t.sourceUrl, saveAs: t.saveAs } };
-    if (t.unavailable) return { text: st.doc.toString(), mtime: t.mtime, external: true };
+    if (t.draft) return t.live || !st.doc.length ? null : { text: st.doc.toString(), mtime: 0, about: { name: t.name, lang: t.lang ?? undefined, sourceUrl: t.sourceUrl, saveAs: t.saveAs }, crlf: crlf.current.has(path) };
+    if (t.unavailable) return { text: st.doc.toString(), mtime: t.mtime, external: true, crlf: crlf.current.has(path) };
     // Undo during a pending save can match the old baseline while a different
     // document is on its way to disk. Keep that undo until the write settles.
     if (!base || (st.doc.eq(base) && !saves.current.has(path))) return null;
-    return { text: st.doc.toString(), mtime: t.mtime, external: t.external, base: baseRevision(base.toString()) };
+    return { text: st.doc.toString(), mtime: t.mtime, external: t.external, base: baseRevision(base.toString()), crlf: crlf.current.has(path) };
   };
 
   // Autosave (the `autosave` setting): the ordinary Save, run for the file a moment after its last edit (autosave.ts).
@@ -908,12 +909,13 @@ export function App() {
       if (!live(seq)) return; // sent to a workspace that has been left, or to an Editor that has closed
       owed();
       states.current.set(path, newState(core, text, lang, path));
+      if (tab.saveAs) noteEnding(path, text); // a copy of a file ends its lines as that one does
       desks.asked(path);
       tabsRef.current = [...tabsRef.current, tab]; setTabs(tabsRef.current);
       activate(path); setQuick(false); setError(null);
       const ws = wsRef.current, src = draftSource(ws, path);
       store.created(ws, path);
-      if (src) store.save(ws, path, src.text, src.mtime, false, undefined, src.about);
+      if (src) store.save(ws, path, src.text, src.mtime, false, undefined, src.about, src.crlf);
       if (mark && src) void store.confirmed(ws, path, src.text).then(async (kept) => { await launched.current; if (kept && live(seq)) lastWork.asksFor(mark); }); // once what it adds to is read
     };
     const core = loadedEditorCore();
@@ -948,6 +950,7 @@ export function App() {
     for (const s of kept) {
       const lang = (s.lang ? langNamed(s.lang) ?? (s.lang as Lang) : null) ?? langOf(s.name, s.text);
       states.current.set(s.path, newState(core, s.text, lang, s.path));
+      if (s.crlf) crlf.current.add(s.path);
       tabsRef.current = [...tabsRef.current, { path: s.path, name: s.name, lang, dirty: true, mtime: 0, kind: "text", draft: true, sourceUrl: s.sourceUrl, ...(s.saveAs ? { saveAs: s.saveAs } : {}) }];
     }
     setTabs(tabsRef.current);
@@ -1025,6 +1028,7 @@ export function App() {
       lang = langOf(name, draft.text);
       states.current.set(path, newState(core, draft.text, lang, path));
       saved.current.delete(path);
+      if (draft.crlf) crlf.current.add(path); else crlf.current.delete(path); // no file to read it from: the draft says how its lines ended
       return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, apart: true, unavailable: true, ...(missing ? { missing } : {}) };
     };
     let st: Awaited<ReturnType<typeof fsx.stat>>;
@@ -1420,7 +1424,7 @@ export function App() {
           // a draft kept before it, and such a draft would not come back (drafts.ts shouldRestore). The card says "keeps a
           // copy" only when this worked.
           const src = draftSource(ws, p);
-          if (src) store.save(ws, p, src.text, src.mtime, src.external, src.base);
+          if (src) store.save(ws, p, src.text, src.mtime, src.external, src.base, undefined, src.crlf);
           const kept = !!src && await store.confirmed(ws, p, src.text);
           const still = wrote && saveFailureKind(e) === "full" && before !== undefined && await fsx.read(p).then((now) => now === before, () => false);
           if (ws !== wsRef.current || draftSource(ws, p)?.text !== src?.text) return false;
@@ -1624,6 +1628,8 @@ export function App() {
       const st = await fsx.stat(path), text = await fsx.read(path); // in this order: a write in between is found by the next look
       if (!live(seq)) return;
       const cur = states.current.get(path), core = loadedEditorCore(); if (!cur || !core) return;
+      const unread = unlessEdited ? null : diskUnread(basename(path), { text });
+      if (unread) { setError(unread); return; }
       if (unlessEdited && isEdited(path)) { patchTab(path, { external: true, mtime: st.mtime }); return; }
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
@@ -1644,7 +1650,7 @@ export function App() {
       if (given && isActive) { givenUp.current = { path, text: was }; mini.ui.toast(`${basename(path)} is as it is on the disk`, EDITS_BACK); }
       setRev((r) => r + 1);
       if (pinsRef.current.has(path)) void act.current.refreshPlaces();
-    } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
+    } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError((unlessEdited ? null : diskUnread(basename(path), { error: e })) ?? explain(e)); }
   }, [patchTab, saver, noteMissing]);
 
   /** The edits that kept the disk version out are undone, so nothing stands in its way any more. */
@@ -1721,10 +1727,11 @@ export function App() {
     const request = ++diskReviewRequest.current;
     const stillHere = () => seq === contextSeq.current && request === diskReviewRequest.current && activeRef.current === path;
     try {
-      const disk = await fsx.read(path);
+      const disk = await fsx.read(path), unread = diskUnread(basename(path), { text: disk });
+      if (unread) { if (stillHere()) setError(unread); return; }
       if (stillHere()) setDiskReview({ path, disk, draft, own: saved.current.get(path)?.toString() ?? draft });
     } catch (e) {
-      if (stillHere() && !(await noteMissing(path))) setError(`Could not compare the disk version: ${explain(e)}`);
+      if (stillHere() && !(await noteMissing(path))) setError(diskUnread(basename(path), { error: e }) ?? `Could not compare the disk version: ${explain(e)}`);
     }
   };
 
@@ -1844,7 +1851,7 @@ export function App() {
       if (!now || now === t) return;
       // The draft under the old name goes once there is one under the new.
       const src = isEdited(now.path) ? draftSource(ws, now.path) : null;
-      if (src) { store.save(ws, now.path, src.text, src.mtime, src.external, src.base); void store.confirmed(ws, now.path, src.text).then((kept) => { if (kept) saver.discard(ws, t.path); }); }
+      if (src) { store.save(ws, now.path, src.text, src.mtime, src.external, src.base, undefined, src.crlf); void store.confirmed(ws, now.path, src.text).then((kept) => { if (kept) saver.discard(ws, t.path); }); }
       else saver.discard(ws, t.path);
       if (!core || now.kind !== "text") return;
       indents.now()?.renamed(t.path, now.path);
@@ -2010,7 +2017,8 @@ export function App() {
       // Its file may be gone while its text is still here.
       if (!copy && desks.tab(path)) throw new Error(`${basename(path)} is open in another tab. Choose another name.`);
       // create refuses existing files, so a snippet never silently overwrites workspace content.
-      await mini.cap("host.fs", "create", { path: toHostPath(path), content: asFile(draftPath, state.doc), createDirs: true });
+      const content = asFile(draftPath, state.doc);
+      await mini.cap("host.fs", "create", { path: toHostPath(path), content, createDirs: true });
       noteSaved(path);
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
       void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
@@ -2022,6 +2030,7 @@ export function App() {
       const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
       if (current && desks.tab(draftPath)) {
         const clean = current.doc.eq(state.doc);
+        noteEnding(path, content);
         store.created(wsRef.current, path); saver.discard(wsRef.current, draftPath);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc); taskCode.saved(path, null, state.doc);
         seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); trail.renamed((p) => (p === draftPath ? path : p)); way.renamed(draftPath, path);

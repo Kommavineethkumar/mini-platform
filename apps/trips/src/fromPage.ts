@@ -2,7 +2,7 @@
 // and the lines of the page where that leaves something open. Pure. A page is untrusted: only the fields named here are read, each cut
 // to a length, and nothing is kept by reading it. The Browser finds them (apps/browser/src/core/pageBooking.ts) and leaves out who
 // travels, their papers and their cards. Which trip it belongs to, and whether it is there already, is worked out here.
-import { BOOKING_TYPES, type Booking, type BookingType, clip, type TripRow } from "./core";
+import { BOOKING_TYPES, type Booking, type BookingType, clip, endsOn, type TripRow } from "./core";
 import { addDays, dayTitle, isDay, isTime } from "./days";
 import { plainName } from "./files";
 import { MANY_CODES, readBookings, UNSURE, type Suggestion } from "./paste";
@@ -48,12 +48,13 @@ function findOf(x: Record<string, unknown>): Find | null {
   if (start) {
     out.from = start.day;
     if (start.time && start.zone !== "Z") out.fromTime = start.time;
-    if (end && end.day < start.day) {
-      // Over the date line a flight can land the day before it left. A booking has no way to say that, so its note does.
+    if (end && end.day < start.day && !(endsOn({ type, from: start.day }, end.day) && end.zone !== "Z")) {
+      // What a booking has no way to say, its note does.
       out.note = `Arrives ${dayTitle(end.day)}${end.time ? `, ${end.time}` : ""}, by the clock there`;
       notes.push(`It arrives on ${dayTitle(end.day)}, a day before it leaves by the calendar. That is in the note below.`);
     } else if (end) {
-      if (end.day > start.day) out.to = end.day;
+      if (end.day !== start.day) out.to = end.day;
+      if (end.day < start.day) notes.push(`It arrives on ${dayTitle(end.day)}, a day before it leaves by the calendar: it flies over the date line.`);
       if (end.time && end.zone !== "Z") out.toTime = end.time;
     }
     const zones = [start.time && start.zone, end?.time && end.zone].filter((z): z is string => !!z && z !== "Z");

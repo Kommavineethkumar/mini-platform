@@ -198,7 +198,7 @@ describe("with the keyboard", () => {
     await open("front");
     expect(all(".tale:not(.fold) .row-more button")).toHaveLength(all(".tale:not(.fold)").length);
     await press(must(lead().querySelector<HTMLElement>(".row-more button")));
-    expect(all('[role="menuitem"]').map((m) => m.querySelector(".t")?.textContent)).toEqual(["Save", "Fewer like this", "Mark as read", "Open page", "Copy link"]);
+    expect(all('[role="menuitem"]').map((m) => m.querySelector(".t")?.textContent)).toEqual(["Save", "Fewer like this", "Mark as read", "Open page", "Copy link", "Send to…"]);
   });
 });
 

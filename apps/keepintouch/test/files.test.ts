@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { missingFrom } from "../src/incoming";
 import { looseDate, readTable, rowsOf, writeTable } from "../src/csv";
 import { bytesToText, isVcard, readVcards, vcardDate, writeVcards } from "../src/vcard";
 import type { Whole } from "../src/worker";
@@ -97,10 +98,23 @@ describe("tables", () => {
     expect(() => readTable("", TODAY)).toThrow("no column of names");
     expect(() => readTable("\u0000\u0001PNG\n", TODAY)).toThrow("no column of names");
   });
+  it("finds the columns by their names in other languages too, and tells which half of a name one word is", () => {
+    expect(readTable("sep=;\nVorname;Name;Geburtstag;Telefon privat;E-Mail-Adresse\nZoë;Weiß;29.02.1988;=\"0301\";z@example.org", TODAY).people).toEqual([{ name: "Zoë Weiß", birthday: "1988-02-29", phone: "0301", phones: [{ value: "0301", label: "home" }], email: "z@example.org" }]);
+    expect(readTable("Prénom,Nom,Date de naissance,Téléphone\nLéa,Roy,25/12/1990,+33 1", TODAY).people).toEqual([{ name: "Léa Roy", birthday: "1990-12-25", phone: "+33 1" }]);
+    expect(readTable("Nombre,Apellidos,Cumpleaños\nAna,Ruiz,1 May", TODAY).people).toEqual([{ name: "Ana Ruiz", birthday: "05-01" }]);
+    expect(readTable("Name;Geburtstag\nAnn Lee;1990-05-01", TODAY).people).toEqual([{ name: "Ann Lee", birthday: "1990-05-01" }]);
+  });
   it("reads dates as people write them", () => {
     expect(["14/3/1986", "14.03.86", "14 March 1986", "March 14, 1986", "Mar 14", "14th Mar", "1986/3/14", "3/14", "--03-14", "14-Mar-1986", "5/6/04"].map((d) => looseDate(d, !d.startsWith("3/"), TODAY)))
       .toEqual(["1986-03-14", "1986-03-14", "1986-03-14", "1986-03-14", "03-14", "03-14", "1986-03-14", "03-14", "03-14", "1986-03-14", "2004-06-05"]);
     expect(["", "soon", "March 1986", "31/4/1986", "14 Foo 1986", "44000", "29/2/1987"].map((d) => looseDate(d, true, TODAY))).toEqual(Array(7).fill(undefined));
+  });
+  it("reads the dates that spreadsheets write: a short year, the day of the week", () => {
+    expect(["14-Mar-86", "14 Mar 86", "Friday, March 14, 1986", "Fri 14 March 1986", "14th of March 1986"].map((d) => looseDate(d, true, TODAY))).toEqual(Array(5).fill("1986-03-14"));
+    expect(["Mar 14", "14-Mar", "5-Jun-04", "March 86", "29-Feb-87"].map((d) => looseDate(d, true, TODAY))).toEqual(["03-14", "03-14", "2004-06-05", undefined, undefined]);
+  });
+  it("says how many birthdays are left empty because they could not be read", () => {
+    expect(readTable("Name,Birthday\nAnn,29/2/1987\nBen,soon\nCy,\nDi,0/0/00\nEve,1 May 1990\n,soon", TODAY)).toMatchObject({ noDay: 2, unnamed: 1 });
   });
   it("settles the order of day and month from the file, and asks when it cannot", () => {
     const table = (...d: string[]) => `Name,Birthday\n${d.map((x, i) => `P${i},${x}`).join("\n")}`;
@@ -129,6 +143,10 @@ describe("a table of one's own, read back", () => {
     expect(readTable(writeTable([{ ...RAVI, notes: [], dates, talks: [...talks, ...odd] }, { name: "Bo", notes: [], gifts: [], promises: [], talks: [] }]), TODAY).people)
       .toEqual([{ ...rest, dates, gifts: strip(gifts), promises: strip(promises), talks: strip([...talks, ...odd]) }, { name: "Bo" }]);
   });
+  it("keeps both days of a promise that is done, and an apostrophe somebody typed", () => {
+    const p: Whole = { name: "'=Bo", how: "'-ish", notes: [], gifts: [], talks: [], promises: [{ id: "1", text: "Photos", by: "2026-12-01", done: "2026-12-02" }, { id: "2", text: "Call (for once)" }] };
+    expect(readTable(writeTable([p]), TODAY).people).toEqual([{ name: "'=Bo", how: "'-ish", promises: [{ text: "Photos", by: "2026-12-01", done: "2026-12-02" }, { text: "Call (for once)" }] }]);
+  });
   it("takes the day of the last talk from any table that has one, and none that is still to come", () => {
     expect(readTable("Name,Last contact\nAnn,25/11/2026\nBen,1 Dec 2026\nCy,2031-01-01\nDi,", TODAY).people).toEqual([{ name: "Ann", talks: [{ date: "2026-11-25" }] }, { name: "Ben", talks: [{ date: "2026-12-01" }] }, { name: "Cy" }, { name: "Di" }]);
     expect(readTable("Name,Last talked\nAnn,03/04/2026", TODAY)).toMatchObject({ unsure: { text: "03/04/2026", date: "2026-04-03" } });
@@ -141,5 +159,20 @@ describe("the bytes of a file", () => {
     expect(bytesToText(new Uint8Array([0x5a, 0x6f, 0xeb]))).toBe("Zoë");
     expect(bytesToText(new Uint8Array([0xff, 0xfe, 0x5a, 0, 0xeb, 0]))).toBe("Zë");
     expect(bytesToText(new Uint8Array([0xfe, 0xff, 0, 0x5a]))).toBe("Z");
+  });
+});
+
+describe("what a file knows of somebody who is here", () => {
+  const p = (x: Partial<Whole>): Whole => ({ notes: [], gifts: [], promises: [], talks: [], name: "Ann", ...x });
+  it("is only what is missing, and nothing for somebody else of that name", () => {
+    expect(missingFrom(p({ birthday: "1980-05-05" }), { name: "Ann", birthday: "05-05", phone: "1" })).toEqual({ phones: [{ value: "1" }] });
+    expect(missingFrom(p({ birthday: "05-05" }), { name: "Ann", birthday: "1980-05-05" })).toEqual({ birthday: "1980-05-05" });
+    for (const birthday of ["1981-05-05", "05-06"]) expect(missingFrom(p({ birthday: "1980-05-05" }), { name: "Ann", birthday, phone: "1" })).toBeNull();
+    expect(missingFrom(p({ birthday: "02-29" }), { name: "Ann", birthday: "1988-02-29" })).toEqual({ birthday: "1988-02-29" });
+  });
+  it("takes a number written with its country, and an address in capitals, for the one that is there", () => {
+    const mine = p({ phone: "0171 2345678", email: "Ann@example.org", address: "1 Road", dates: [{ title: "Wedding", date: "2014-06-02", yearly: true }] });
+    expect(missingFrom(mine, { name: "Ann", phone: "+49 171 2345678", email: "ann@EXAMPLE.org", address: "Road 1", dates: [{ title: "Anniversary", date: "06-02", yearly: true }] })).toEqual({});
+    expect(missingFrom(mine, { name: "Ann", phone: "78", dates: [{ title: "Name day", date: "07-26", yearly: true }] })).toEqual({ phones: [{ value: "0171 2345678" }, { value: "78" }], dates: [{ title: "Wedding", date: "2014-06-02", yearly: true }, { title: "Name day", date: "07-26", yearly: true }] });
   });
 });

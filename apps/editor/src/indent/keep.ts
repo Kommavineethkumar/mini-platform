@@ -111,7 +111,9 @@ export function keepIndents(ed: IndentParts): Indents {
       })().catch(() => { /* the next look tries again */ });
     },
     tidy(path, quiet) {
-      const rules = files.get(path)?.rules, front = ed.active() === path ? ed.view() : null, st = front?.state ?? ed.states().get(path);
+      const said = files.get(path)?.rules, front = ed.active() === path ? ed.view() : null, st = front?.state ?? ed.states().get(path);
+      // The tabs a line of a .tsv ends with are its empty cells, not spaces left behind.
+      const rules = said && /\.tsv$/i.test(path) ? { ...said, trim: false } : said;
       if (!st || !reader || !(rules?.trim || rules?.finalNewline)) return;
       const writing = new Set(quiet && front?.hasFocus ? st.selection.ranges.map((r) => st.doc.lineAt(r.head).number) : []);
       const changes = reader.tidyForSave(st.doc.toString(), rules, writing);

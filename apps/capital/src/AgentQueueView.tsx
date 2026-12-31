@@ -52,11 +52,18 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     const at = shown.indexOf(task);
     if (await act("task.update", {id:task.id, status}, `${note} “${String(task.title)}”`)) goOn(at);
   };
+  const [editing, setEditing] = useState("");
+  /** Back to the row that was edited, where its menu is. */
+  const endEdit = (id: string) => { setEditing(""); focusSoon(() => [...list.current?.querySelectorAll<HTMLElement>("article:not([inert])") ?? []].find(r => r.dataset.row === id)?.querySelector<HTMLElement>(".ib")); };
+  async function save(task: Row, words: { title?: string; instructions?: string }) {
+    if (!Object.keys(words).length || await act("task.update", {id:task.id, ...words}, `Changed “${words.title ?? String(task.title)}”`)) endEdit(String(task.id));
+  }
   /** Whether the Agent has it already: then the next step is saying it is done, not handing it over again. */
   const handed = (task: Row) => task.status === "running" || task.status === "needs_input";
   const taskItems = (task: Row): MoreItem[] => over(task)
     ? [{label:"Put back in the queue", onSelect:() => void setStatus(task, "inbox", "Reopened")}]
     : [
+      {label:"Edit", onSelect:() => setEditing(String(task.id))},
       handed(task) ? {label:"Hand to Agent again", onSelect:() => void handoff(task)} : {label:"Mark complete", onSelect:() => void setStatus(task, "completed", "Completed")},
       {label:"Cancel task", danger:true, onSelect:() => void setStatus(task, "cancelled", "Cancelled")},
     ];
@@ -78,9 +85,23 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     {(chips.length > 2 || filter !== "all") && <ul class="aq-chips" aria-label="Show tasks">{chips.map(f => <li key={f.id}><button type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}<span class="aq-n">{counts[f.id]}</span></button></li>)}</ul>}
     {tasks.length === 0 && !dryMark?.ghost && <Empty icon="agent" title={<>No tasks yet{" "}</>} sub="Write one down here, then press Hand to Agent when you want the Agent to start on it." />}
     {tasks.length > 0 && shown.length === 0 && <p class="quiet aq-empty">{searching ? "No task title matches your search." : emptyWords}{" "}<button type="button" class="aq-all" onClick={() => { setFilter("all"); setQuery(""); search.current?.focus(); }}>Show all</button></p>}
-    {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{shown.map(task => <article key={task.id} data-row={String(task.id)} data-flip-key={String(task.id)} class={`cap-row${dryMark?.id === task.id ? " dry-mark" : ""}`}><div class="row-main"><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}{timeAgo(task.updatedAt ?? task.createdAt) && <span class="aq-age" title={`Last changed ${new Date(String(task.updatedAt ?? task.createdAt)).toLocaleString()}`}>{` · ${timeAgo(task.updatedAt ?? task.createdAt)}`}</span>}</p></div><div class="row-acts">{over(task) ? null : handed(task)
+    {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{shown.map(task => <article key={task.id} data-row={String(task.id)} data-flip-key={String(task.id)} class={`cap-row${dryMark?.id === task.id ? " dry-mark" : ""}`}>{editing === task.id ? <TaskEdit task={task} onSave={words => void save(task, words)} onCancel={() => endEdit(String(task.id))}/> : <><div class="row-main"><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}{timeAgo(task.updatedAt ?? task.createdAt) && <span class="aq-age" title={`Last changed ${new Date(String(task.updatedAt ?? task.createdAt)).toLocaleString()}`}>{` · ${timeAgo(task.updatedAt ?? task.createdAt)}`}</span>}</p></div><div class="row-acts">{over(task) ? null : handed(task)
       ? <button type="button" aria-label={`Mark complete: ${String(task.title)}`} onClick={() => void setStatus(task, "completed", "Completed")}>Mark complete</button>
       : <button type="button" aria-label={`Hand to Agent: ${String(task.title)}`} onClick={() => void handoff(task)}>Hand to Agent</button>}{" "}
-      <MoreMenu label={`More for ${String(task.title)}`} items={taskItems(task)}/></div></article>)}
+      <MoreMenu label={`More for ${String(task.title)}`} items={taskItems(task)}/></div></>}</article>)}
   </section>;
+}
+
+/** One task as a small form in its own place in the list. Enter in the title saves and Escape leaves it as it was. */
+function TaskEdit({ task, onSave, onCancel }: { task: Row; onSave: (words: { title?: string; instructions?: string }) => void; onCancel: () => void }) {
+  // The list can be read again while this is open, so what was changed is told from the task as it was opened.
+  const [was] = useState({ title: String(task.title ?? ""), instructions: String(task.instructions ?? "") });
+  const [title, setTitle] = useState(was.title), [instructions, setInstructions] = useState(was.instructions), box = useRef<HTMLInputElement>(null);
+  useEffect(() => { box.current?.focus(); box.current?.select(); }, []);
+  return <form aria-label={`Edit ${was.title}`} onSubmit={e => { e.preventDefault(); onSave({ ...(title.trim() !== was.title ? { title: title.trim() } : {}), ...(instructions !== was.instructions ? { instructions } : {}) }); }}
+    onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
+    <label>Task<input ref={box} required value={title} onInput={e => setTitle(e.currentTarget.value)}/></label>
+    <label>Instructions<textarea value={instructions} onInput={e => setInstructions(e.currentTarget.value)}/></label>
+    <div class="form-acts"><button type="submit" class="primary">Save</button><button type="button" onClick={onCancel}>Cancel</button></div>
+  </form>;
 }
