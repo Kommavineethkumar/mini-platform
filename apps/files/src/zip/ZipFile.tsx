@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton } from "@mini/kit";
 import { explain } from "../api";
 import { formatBytes, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, separatorOf, type Preview } from "../core";
-import { jsonNode } from "../previews/jsonTree";
+import { jsonTree } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { MAX_PICTURE_BYTES, pictureMime, svgSaysSize } from "../previews/pictures";
 import { PictureView } from "../previews/PictureView";
@@ -45,8 +45,9 @@ async function look(open: OpenZip, item: Item): Promise<Shown> {
 function Text({ preview }: { preview: Preview }) {
   const content = preview.content ?? "";
   const numbers = useMemo(() => content.split("\n").map((_, i) => i + 1).join("\n"), [content]);
+  const tree = useMemo(() => preview.kind === "json" && preview.tree !== undefined ? jsonTree(preview.tree) : null, [preview]);
   if (!content.trim() && preview.kind !== "json") return <EmptyPanel fill icon="file" title="This file is empty" />;
-  if (preview.kind === "json" && preview.tree !== undefined) return <section class="json-tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</section>;
+  if (tree) return <section class="json-tree" aria-label="JSON preview">{tree}</section>;
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
   return <section class="text-preview" aria-label="File text" tabIndex={0}><div class="numbered-code"><pre class="line-numbers" aria-hidden="true">{numbers}</pre><pre class="code">{content}</pre></div></section>;
 }
