@@ -50,7 +50,7 @@ import { writeRemixCards } from "./remix";
 import { CalmAway, type Away } from "./CalmRoom";
 import { useFrameHidden, useLiveDoor, useLiveDoorLab } from "./LiveDoorBand";
 import { slideOut } from "./slide";
-import { INVITE_GONE, readInvite } from "./invite";
+import { INVITE_GONE, LINK_WAITS, readInvite } from "./invite";
 import { copyLanes, copySettings } from "./duplicate";
 import { shapeWrites } from "./laneShape";
 import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
@@ -67,6 +67,8 @@ type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "fo
 
 /** How long a session waits for the words kept on this device before it opens without them. */
 const UNFINISHED_WAIT_MS = 1500;
+/** How long a list that is back online is given to be read before a session it does not have counts as gone. */
+const LINK_READ_MS = 4000;
 /** Turns the small choices kept on this device (kept.ts) to whoever is here now. Null when there is nothing to wait for. */
 export function openKept(): Promise<void> | null {
   let scope: ReturnType<typeof mini.collab.scope> | undefined;
@@ -95,7 +97,7 @@ export function App() {
   const [refused, setRefused] = useState(false);
   /** A session an invite link (invite.ts) or a teammate's shared item (sharedSession.ts, `shared`) opened, until the list says what it is. A link names only the session: its title and
    *  kind come from this workspace's list, and an opening by link never writes to that list. */
-  const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true } | null>(null);
+  const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true; /** It waited for the connection, so the list may still be on its way. */ waited?: true } | null>(null);
   /** A link to one card (a task made from it, on Board): the session shows that card once, also when it was open already. */
   const [land, setLand] = useState<{ session: string; card: string } | null>(null);
   // Opened from the inbox or a teammate's link: what waits there for this person's look is shown first (lookArrive.ts).
@@ -227,6 +229,7 @@ export function App() {
       setLinked(current => current?.scope === key ? current : null);
       setCarry(current => current?.scope === key ? current : null);
       setBegin(current => current?.scope === key ? current : null);
+      setHandoffProblem((p) => (p === LINK_WAITS ? undefined : p));
       setRefused(false);
     });
     openCards(scope);
@@ -438,12 +441,26 @@ export function App() {
   useEffect(() => {
     const room = index.room;
     if (!linked || !room || list.status === "loading" || room.scope.key !== linked.scope || mini.collab.scope().key !== linked.scope) return;
-    setLinked(null);
     const info = room.get(linked.session)?.value;
+    // Without a connection the list is only what this device kept, and a session started since is not in it: that is no reason to say
+    // it has gone. It opens once the list has been read, unless the person goes somewhere else first.
+    if (!info && list.status === "offline") { if (!linked.waited) setLinked({ ...linked, waited: true }); setOpen(null); setHandoffProblem(LINK_WAITS); return; }
+    if (!info && linked.waited) {
+      // Back online, a list is live a moment before it has been read.
+      const t = setTimeout(() => setLinked((l) => (l === linked ? { session: l.session, scope: l.scope, ...(l.shared ? { shared: true } : {}) } : l)), LINK_READ_MS);
+      return () => clearTimeout(t);
+    }
+    setLinked(null);
     if (!info) { setOpen(null); setHandoffProblem(linked.shared ? SHARED_GONE : INVITE_GONE); return; }
     setHandoffProblem(undefined);
     setOpen({ opening: { session: linked.session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
-  }, [linked, index.room, list.status]);
+  }, [linked, index.room, list.status, list.entries]);
+  const elsewhereNow = !!(offer || carry || adding);
+  useEffect(() => {
+    if (!open && !elsewhereNow) return;
+    setLinked(null);
+    setHandoffProblem((p) => (p === LINK_WAITS ? undefined : p));
+  }, [open, elsewhereNow]);
 
   const sendHost = { request: (m: string, path: string) => mini.request(m, path), openView: (o: { app: string; view: string; params: unknown }) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
   const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }) => {
@@ -458,7 +475,7 @@ export function App() {
     if (!sent.ok) leaving?.cancel();
     if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });
   };
-  const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+  const offerBlocked = index.error ? "The sessions here could not be opened, so a new one cannot be started. Close Creative, then try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
   const startOffered = async (o: { title: string; kind: Kind; cards: string[]; seeds?: SeedCard[] }) => {
     const room = index.room, h = offer;
@@ -616,7 +633,7 @@ export function App() {
   );
 
   // Add to a session (AddToSession.tsx): a new session is listed first, then its board, or that of the session chosen, takes them in.
-  const addBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+  const addBlocked = index.error ? "The sessions here could not be opened, so nothing can be added. Close Creative, then try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so cards cannot be added. Ask for edit access." : null;
   const addCards = async (o: AddTo) => {
     const room = index.room, a = adding;
@@ -803,14 +820,14 @@ export function App() {
     <Home shelf={shelf} ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
       begin={begin ?? undefined} onBegun={() => setBegin(null)}
       unfinished={unfinishedIn(cards.unsent, cards.unsaved)}
-      room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
+      room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => { setHandoffProblem(undefined); setLinked(null); }} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
-      onOpen={(opening, via, seed) => {
+      onOpen={(opening, via, seed, note) => {
         const scope = index.room?.scope.key;
         if (!scope || scope !== mini.collab.scope().key) return;
         if (seed?.cards.length) setTemplated((m) => new Map(m).set(opening.session, seed));
-        setOpen({ opening, scope, from: "home", via, listVisit });
+        setOpen({ opening, scope, from: "home", via, listVisit, note });
       }} />
     </>
   );

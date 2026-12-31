@@ -8,7 +8,7 @@ import { defaultTitle, fold, KIND_LABEL, SESSION_ID, sessionProblem, type Kind, 
 export const START_NEXT = "Start the next one";
 export const OPEN_NEXT = "Open the next one";
 export const NEXT_FAILED = "The next session could not be started";
-export const NEXT_NO_RULES = "This session is new, but the voting rules of the last one could not be read. Set them under More, Voting.";
+export const NEXT_NO_RULES = "This session is new, but the lanes and voting rules of the last one could not be copied. Set them here. Voting is under More.";
 
 /** Whether Creative named the session itself, by its kind and the day ("Meeting · Dec 17"). */
 export const givenTitle = (title: string): boolean => Object.values(KIND_LABEL).some((k) => title.startsWith(`${k} · `));
