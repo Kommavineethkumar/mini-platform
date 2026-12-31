@@ -325,7 +325,7 @@ export function App() {
   /** The session board card whose fields are open (CardEditor.tsx). */
   const [cardEdit, setCardEdit] = useState<{ id: ShapeId; card: CardFace; room: CanvasRoom } | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" }[]>([]);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" | "access" }[]>([]);
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -1627,7 +1627,7 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
-  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "long" | "unconfirmed" | "offline") => {
+  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" | "access") => {
     const id = ++conflictId.current;
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
@@ -1675,7 +1675,8 @@ export function App() {
     },
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
-      if (original) rememberLabel(original, boardEpoch.current, text, reason);
+      // Taken off the board, a person sees every shape of it go: nobody removed the one they were writing on.
+      if (original) rememberLabel(original, boardEpoch.current, text, reason === "removed" && original.status === "access-removed" ? "access" : reason);
     },
     commitText: (id, patch, extend) => commitWords([{ op: "update", id, patch }], patch.text, extend),
   });
@@ -3495,8 +3496,9 @@ export function App() {
     boardEpoch.current === queueEpoch && room.name === (copyBoard ?? CANVAS_ROOM) && queueComments.name === besideBoard(FEEDBACK_ROOM, room.name) &&
     room.status === "live" && queueComments.status === "live" && room.capabilities.canRead && queueComments.capabilities.canRead &&
     reviewIdentity(room.scope) === queueScope && reviewIdentity(queueComments.scope) === queueScope && reviewIdentity(collab.scope()) === queueScope;
-  const textConflicts = room && roomRef.current === room && room.capabilities.canRead &&
-    (rs.status === "live" || rs.status === "offline")
+  // These are the person's own words, which are nowhere else: they stay to be copied by somebody who was taken off the board.
+  const textConflicts = room && roomRef.current === room &&
+    (room.capabilities.canRead ? rs.status === "live" || rs.status === "offline" : rs.status === "access-removed")
     ? conflictingTexts.filter(copy => copy.room === room && copy.epoch === boardEpoch.current).map(copy => ({
       id: copy.id, text: copy.text, reason: copy.reason,
       dismiss: () => setConflictingTexts(current => current.filter(item => item !== copy)),
