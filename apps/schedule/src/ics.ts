@@ -15,6 +15,7 @@ import {
 import { cleanWhere, splitWhere } from "./where";
 import { cleanTimes, ownFor, type Own } from "./ownRemind";
 import { isWholeDays } from "./wholeDays";
+import { datesOfRule } from "./fileDates";
 import { zoneLines, zonesOf } from "./fileZones";
 import { ianaZone } from "./zoneNames";
 import { knowsZone, wallIn, zonedInstant } from "./zoneTime";
@@ -27,6 +28,8 @@ export interface IcsRead {
   skipped: IcsSkipped[];
   /** How many events had a title or notes cut to the length Schedule keeps. */
   shortened: number;
+  /** Repeats Schedule has no word for ("the second Tuesday"): of each, how many of its coming dates are in `events`, one by one. */
+  dated?: { title: string; dates: number }[];
   /** What the file calls this calendar, when it says. */
   name?: string;
 }
@@ -436,6 +439,30 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   });
 }
 
+const NO_SUCH_REPEAT = "It repeats in a way Schedule cannot show.";
+const dayAt = (value: string): number => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(4, 6)) - 1, Number(value.slice(6, 8)));
+
+/**
+ * "The second Tuesday of the month", which is no repeat here, as the lines of an event for each of its coming dates. Empty for a
+ * rule that cannot be told, and for one that is over.
+ */
+function perDate(lines: Line[], now: number): { lines: Line[]; day: string }[] {
+  const rules = lines.filter((l) => l.name === "RRULE"), start = lines.find((l) => l.name === "DTSTART"), [rule] = rules;
+  if (!rule || rules.length !== 1 || !start || lines.some((l) => l.name === "RDATE")) return [];
+  const written = start.value.trim(), here = new Date(now), first = dayAt(written);
+  const dates = datesOfRule(rule.value, first, Date.UTC(here.getFullYear(), here.getMonth(), here.getDate())) ?? [];
+  const last = /(?:^|;)UNTIL=([^;]+)/i.exec(rule.value)?.[1]?.toUpperCase();
+  const gone = new Set(lines.filter((l) => l.name === "EXDATE").flatMap((l) => l.value.split(",").map((v) => momentOf(v, l.params)?.ts)));
+  return dates.flatMap((date) => {
+    const on = (value: string) => `${utcOf(dayAt(value.trim()) + date - first).slice(0, 8)}${value.trim().slice(8)}`;
+    const day = on(written).slice(0, 8), at = momentOf(on(written), start.params)?.ts;
+    // An UNTIL with a time is an instant; a whole day goes by the date in it.
+    const over = last !== undefined && (written.length === 8 || last.length === 8 ? day > last.slice(0, 8) : (at ?? 0) > (momentOf(last, start.params)?.ts ?? Infinity));
+    if (at === undefined || over || gone.has(at)) return [];
+    return [{ day, lines: lines.filter((l) => l.name !== "RRULE" && l.name !== "EXDATE").map((l) => (l.name === "DTSTART" || l.name === "DTEND" ? { ...l, value: on(l.value) } : l)) }];
+  });
+}
+
 /** One VEVENT's lines as an event, or why it cannot be kept. */
 function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEvent; shortened: boolean } | { reason: string } {
   const one = (name: string) => lines.find((l) => l.name === name);
@@ -464,9 +491,9 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     const ruleLine = one("RRULE");
     if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
     else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, startLine);
-    if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
+    if (rule === null) return { reason: NO_SUCH_REPEAT };
     const clock = rule.repeat ? clockIn(startLine) : {};
-    if (rule.repeat === "weekdays" && isWeekend(dayOn(clock, start.ts))) return { reason: "It repeats in a way Schedule cannot show." };
+    if (rule.repeat === "weekdays" && isWeekend(dayOn(clock, start.ts))) return { reason: NO_SUCH_REPEAT };
     const skipped = new Set<string>();
     if (rule.repeat) for (const ex of lines.filter((l) => l.name === "EXDATE")) for (const v of ex.value.split(",")) {
       const day = dayOfTime(v, ex.params, start.ts, startLine);
@@ -510,9 +537,9 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
 /**
  * The events of a calendar file. `host` is the person importing: an event another calendar wrote is theirs here.
  * Nothing is half-read: a file that is not a calendar gives a `problem` and no events, and every VEVENT in a calendar
- * is either in `events` or in `skipped` with the reason.
+ * is either in `events` or in `skipped` with the reason. Of a repeat that is none here the dates from `now` on are taken (`dated`).
  */
-export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem: string } {
+export function parseIcs(text: string, o: { host: Person; now?: number }): IcsRead | { problem: string } {
   if (text.length > ICS_LIMITS.bytes) return { problem: `This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.` };
   const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
   if (raw.length === 0) return { problem: "This file is empty." };
@@ -525,6 +552,8 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   /** The series each UID became, and the VEVENTs that change one of its dates, which may come before it. */
   const series = new Map<string, { all: ScheduleEvent[]; start: number; written: Line | undefined }>();
   const oneDates: Line[][] = [];
+  /** The events made of the single dates of a repeat, by its UID. */
+  const single = new Map<string, IcsEvent[]>();
   const titleOf = (lines: Line[]) => unescapeText(lines.find((l) => l.name === "SUMMARY")?.value ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.title) || "Untitled event";
   let current: Line[] | null = null;
   /** The alarms of the event being read, and the one that is open. */
@@ -575,6 +604,25 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
       }
     }
     const read = eventFrom(lines, o.host);
+    if ("reason" in read && read.reason === NO_SUCH_REPEAT) {
+      const uid = unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim();
+      const id = idOf(uid, `${titleOf(lines)}|${lines.find((l) => l.name === "DTSTART")?.value ?? ""}`);
+      let shortened = false;
+      const made = seen.has(id) ? [] : perDate(lines, o.now ?? Date.now()).flatMap((d): IcsEvent[] => {
+        const one = eventFrom(d.lines, o.host);
+        if ("reason" in one) return [];
+        shortened ||= one.shortened;
+        // Named by its date, so the same file read next year adds only the dates that are new.
+        return [{ id: `${id}-${d.day}`, value: one.value, ...reminds(one.value) }];
+      });
+      if (made.length) {
+        seen.add(id);
+        if (shortened) out.shortened++;
+        out.events.push(...made);
+        single.set(uid, made);
+        continue;
+      }
+    }
     if ("reason" in read) { found--; out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }
     if (seen.has(read.id)) { found--; out.skipped.push({ title: read.value.title, reason: "The file lists it more than once." }); continue; }
     seen.add(read.id);
@@ -589,6 +637,13 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     const of = series.get(uid), whole = of?.all ?? [];
     let day: string | null = null;
     try { if (at && of?.written) day = dayOfTime(at.value, at.params, of.start, of.written); } catch { /* a zone nobody here knows: said below, by the event itself */ }
+    const made = single.get(uid);
+    if (made && at) {
+      let was: number | undefined;
+      try { was = momentOf(at.value, at.params)?.ts; } catch { /* said below too */ }
+      const i = made.findIndex((e) => e.value.start === was), [gone] = i < 0 ? [] : made.splice(i, 1);
+      if (gone) out.events.splice(out.events.indexOf(gone), 1);
+    }
     const cancelled = lines.some((l) => l.name === "STATUS" && l.value.trim().toUpperCase() === "CANCELLED");
     const read = cancelled ? null : eventFrom(lines, o.host);
     if (read && "reason" in read) { out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }
@@ -603,6 +658,8 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     if (read.shortened) out.shortened++;
   }
   if (current !== null) out.skipped.push({ title: titleOf(current), reason: "The file ends in the middle of it." });
+  const dated = [...single.values()].flatMap((made) => (made[0] ? [{ title: made[0].value.title, dates: made.length }] : []));
+  if (dated.length) out.dated = dated;
   return out;
 }
 
@@ -615,6 +672,15 @@ export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
   const told = ranked.slice(0, most);
   const rest = skipped.length - told.reduce((n, [, c]) => n + c, 0);
   return `${skipped.length} ${skipped.length === 1 ? "was" : "were"} skipped: ${told.map(([reason, n]) => (n > 1 ? `${reason} (${n})` : reason)).join(" ")}${rest > 0 ? ` And ${rest} more for other reasons.` : ""}`;
+}
+
+/** "“Team lunch” is on days Schedule cannot repeat on, so its next 12 dates come in one by one. …": empty when there is no such repeat. */
+export function datedSaid(dated: NonNullable<IcsRead["dated"]>): string {
+  const [one] = dated, dates = dated.reduce((n, d) => n + d.dates, 0);
+  if (!one) return "";
+  const who = dated.length === 1 ? `“${one.title}” is` : `${dated.length} repeating events are`, whose = dated.length === 1 ? "its" : "their";
+  const what = dates === 1 ? `${whose} next date comes in as a single event` : `${whose} next ${dated.length === 1 ? `${dates} ` : ""}dates come in as ${dated.length === 1 ? "single events" : `${dates} single events`}`;
+  return `${who} on days Schedule cannot repeat on, so ${what}. Import the file again later for the ones after that.`;
 }
 
 const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {

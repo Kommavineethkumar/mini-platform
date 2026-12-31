@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
 import { readCalendars, withDayFirst } from "./calendarFiles";
 import { ASK_FROM, ROOM_MAX, chosenEvents, type Calendar, type LastImport } from "./calendarPlan";
-import { planImport, skippedSaid, type IcsEvent } from "./ics";
+import { datedSaid, planImport, skippedSaid, type IcsEvent } from "./ics";
 import { startOfDay, type Person, type ScheduleEvent } from "./model";
 
 export interface ImportDialogProps {
@@ -142,6 +142,7 @@ export function ImportDialog({ files = null, host, existing, held, onlyMe, other
           {plan.same > 0 && <p>{plan.same === 1 ? "1 is" : `${plan.same.toLocaleString()} are`} already in your schedule and will be left as {plan.same === 1 ? "it is" : "they are"}.</p>}
           {plan.changed.length > 0 && <p>{plan.changed.length === 1 ? "1 is" : `${plan.changed.length.toLocaleString()} are`} already in your schedule and {plan.changed.length === 1 ? "differs" : "differ"} from the file. Nothing is overwritten: {plan.changed.length === 1 ? "it stays as it is" : "they stay as they are"} here.</p>}
           {chosen.twice > 0 && <p>{chosen.twice === 1 ? "1 is in more than one of these calendars and comes in once." : `${chosen.twice.toLocaleString()} are in more than one of these calendars and come in once.`}</p>}
+          {chosen.dated.length > 0 && n > 0 && <p>{datedSaid(chosen.dated)}</p>}
           {chosen.shortened > 0 && n > 0 && <p>{chosen.shortened === 1 ? "1 has" : `${chosen.shortened.toLocaleString()} have`} a title or notes longer than Schedule keeps, and will be shortened.</p>}
           {n > 0 && <p class="muted">{plan.add.some((e) => e.remind) ? "Their reminders come along, for you alone, and show while reminders are on in More. Attachments and guests’ answers do not." : "Attachments and guests’ answers do not come along."}</p>}
           {chosen.skipped.length > 0 && <>
