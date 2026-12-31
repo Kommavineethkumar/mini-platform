@@ -77,6 +77,11 @@ export function undoDeleted(kind: Kind, before: Row, workspace: unknown): Capita
   return hint(RESTORE[kind], { [FIELD[kind]]: before }, title, workspace);
 }
 
+/** After a task for the Agent was changed: what the change touched goes back, only while the task is as the change left it. */
+export function undoTask(before: Row, after: Row, fields: readonly string[], workspace: unknown): CapitalUndo | null {
+  return hint("capital.task.update.v1", { id: before.id, ...Object.fromEntries(fields.map((f) => [f, before[f] ?? (f === "status" ? "inbox" : "")])), expectedUpdatedAt: after.updatedAt }, `Put ${quoted(before.title)} back as it was`, workspace);
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const ID = /^[A-Za-z0-9._-]{1,120}$/;
 

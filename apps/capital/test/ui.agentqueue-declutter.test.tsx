@@ -34,6 +34,18 @@ describe("Capital Agent queue, decluttered", () => {
     expect(rows.map(r => [...r.querySelectorAll("button")].map(b => b.getAttribute("aria-label")))).toEqual([["More for Sort mail"], ["More for Old"]]);
   });
 
+  it("changes the title and the instructions of a task in its own place", async () => {
+    const asked: [string, object][] = [], type = (el: HTMLInputElement | HTMLTextAreaElement | null, v: string) => act(() => { if (!el) throw new Error("No field"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => render(<AgentQueueView tasks={[{ id: "t1", title: "Sort mail", instructions: "By sender", status: "inbox" }]} act={async (a, i) => { asked.push([a, i]); return true; }} onError={vi.fn()} />, host));
+    await act(() => host.querySelector<HTMLButtonElement>('[aria-label="More for Sort mail"]')?.click());
+    await act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Edit")?.click());
+    expect(row()?.querySelector("textarea")?.value).toBe("By sender");
+    await type(row()?.querySelector("textarea") ?? null, "By sender, newest first");
+    await act(async () => { row()?.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(asked).toEqual([["task.update", { id: "t1", instructions: "By sender, newest first" }]]);
+    expect(row()?.querySelector("form")).toBeNull();
+  });
+
   it("makes Queue task the primary", async () => {
     await act(() => render(view([]), host));
     const queue = [...host.querySelectorAll("button")].find(b => b.textContent === "Queue task");
