@@ -199,7 +199,7 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
           <Field label="New passphrase" type="password" value={p} onInput={setP} autoFocus />
           <Field label="Repeat passphrase" type="password" value={p2} onInput={setP2} onEnter={() => void save()} error={p2 ? passphraseProblem(p, p2) : undefined} />
           <ErrorNote error={act.error} />
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working…" : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working…" : "Save passphrase"}</Button><Button kind="ghost" onClick={() => { setOpen(false); setP(""); setP2(""); act.setError(undefined); }}>Cancel</Button></div>
         </div>
       )}
       {!open && <ErrorNote error={act.error} />}

@@ -19,7 +19,7 @@
    makes a long list hard to scan. */
 .set-layout .set-row:has(> .mini-switch), .set-row:has(> .mini-switch) { flex-wrap: nowrap; gap: var(--sp-2) var(--sp-4); }
 .set-row > .mini-switch { flex: none; }
-.set-row:first-child, .set-group-head + .set-row, .set-group-head + .sr-only + .set-row { border-top: 0; }
+.set-row:first-child, .set-room:empty:first-child + .set-row, .set-group-head + .set-row, .set-group-head + .sr-only + .set-row { border-top: 0; }
 /* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
    moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
 .set-row .tx { flex: 1 1 200px; min-width: 0; }

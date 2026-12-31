@@ -21,6 +21,7 @@ import { bandNow } from "../../state/islandPresented";
 import { audienceContext } from "../../state/audience";
 import { canStartTimers } from "../../state/reminderTimers";
 import { effectiveLook } from "../../state/glass";
+import { recordingChord } from "../../state/shortcuts";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, clipPath, dockRect, geometry, LIQUID_FLOAT, stageClip, type Geometry } from "./geometry";
@@ -287,7 +288,8 @@ export function IslandHost() {
       return false;
     };
     const onDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      // A key being recorded in Settings belongs to the recorder: the talk shortcut pressed there is not a call to talk.
+      if (e.isComposing || recordingChord.peek()) return;
       if (islandKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
       if (!voiceAvailable()) return;
       if (held && e.repeat) { e.preventDefault(); return; }

@@ -17,7 +17,7 @@ import "./keyPick.css";
 export interface WantedKey { chord: string | null; from?: { cmd: string; slot: Slot } }
 
 /** What every key runs, by its plain name. */
-function useKeyNames(): (cmd: string) => string {
+export function useKeyNames(): (cmd: string) => string {
   const [all, setAll] = useState<CatalogEntry[]>([]);
   useEffect(() => {
     let live = true;

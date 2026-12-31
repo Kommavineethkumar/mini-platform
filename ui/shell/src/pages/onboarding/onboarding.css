@@ -22,6 +22,8 @@
 .onb-wrap .onb-note > svg { flex: none; margin-top: calc((1lh - 13px) / 2); } /* style-ok: the icon is 13px */
 .onb-wrap .t-head { text-wrap: balance; }
 .onb-wrap .onb-count, .onb-wrap .onb-foot .num, .onb-dots { font-variant-numeric: tabular-nums; }
+/* The words over their choices: side by side, the choices left the words a column one word wide. */
+.onb-wrap .onb-mode { flex-direction: column; align-items: flex-start; }
 .onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .onb-fine { font-size: var(--fs-sm); line-height: var(--lh); display: inline-flex; gap: var(--sp-15); align-items: center; }
 

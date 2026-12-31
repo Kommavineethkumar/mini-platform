@@ -221,12 +221,12 @@ export function OnboardingPage(props: PageProps) {
     setAnnounce(heading && !(firstPaint.current && step === "welcome") ? heading : "");
     if (firstPaint.current) { firstPaint.current = false; if (step === "welcome") return; }
     if (!root || root.contains(document.activeElement) || root.querySelector('[aria-invalid="true"]')) return;
-    // A field in a closed "More options" cannot take focus.
-    const fields = root.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)');
+    // Nothing in a closed "More options" can take focus, a field or a choice.
+    const open = (q: string) => [...root.querySelectorAll<HTMLElement>(q)].find((f) => !f.closest("details:not([open])"));
     const first =
-      [...fields].find((f) => !f.closest("details:not([open])")) ??
-      root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ??
-      root.querySelector<HTMLElement>('[role="radio"]:not(:disabled)');
+      open('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)') ??
+      open('[role="radio"][aria-checked="true"]:not(:disabled)') ??
+      open('[role="radio"]:not(:disabled)');
     (first ?? root).focus({ preventScroll: true });
   }, [step]);
   /** Enter anywhere outside a field or control (and with no dialog open) runs the step's primary action. */
@@ -531,7 +531,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
     if (direction === "back") c.back(); else c.next();
   };
   return (
-    <Frame title="Pick your starter apps" sub="Every built-in app is picked for you. Untick any you do not want." left={stepText(c)}
+    <Frame title="Pick your starter apps" sub="The starter apps are picked for you. Untick any you do not want." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
         <Button kind="ghost" onClick={() => leave("skip")}>Continue without apps</Button>
@@ -776,16 +776,19 @@ export function ModelStep(c: Ctx) {
     setLinking(undefined);
     if (ok !== undefined) { setLinked((x) => [...x, k]); c.toast(`Connected ${d ? autoConnectName(d, a) : "the model"}.`); void prov.reload(); }
   };
-  const save = async () => {
-    if (!open) return;
+  /** Answers whether it is connected. */
+  const save = async (): Promise<boolean> => {
+    if (!open) return false;
     const e = validateProvider(open);
     setErrs(e);
-    if (Object.keys(e).length) return;
+    if (Object.keys(e).length) return false;
+    // One that failed keeps what was pasted, so it can be tried again; one that worked takes the form away with it.
     const ok = await act.run(() => api.addProvider(providerBody(open)));
-    setOpen((o) => (o ? { ...o, apiKey: "" } : o));
     if (ok !== undefined) { formOf.current.saved = true; setOpen(undefined); c.toast("Connected. The key is in the vault."); void prov.reload(); }
+    return ok !== undefined;
   };
-  const finish = async () => { const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
+  // A key that was pasted and not connected yet is connected on the way: Continue is the button people press, and the key was lost with it.
+  const finish = async () => { if (open?.apiKey.trim() && !(await save())) return; const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
   const checkIncomplete = found.error !== undefined || det.error !== undefined;
   const status = (found.loading && !d) || (det.loading && !det.data) ? "Looking for models on this computer…"
@@ -838,17 +841,17 @@ export function ModelStep(c: Ctx) {
                 {open?.kind === p.value && (
                   <div class="onb-provform">
                     {p.value === "ollama" && <Field label="Address" value={open.baseUrl} onInput={(v) => setOpen({ ...open, baseUrl: v })} mono error={errs.baseUrl} />}
-                    {p.keyed && <Field label="API key" type="password" value={open.apiKey} onInput={(v) => setOpen({ ...open, apiKey: v })} mono error={errs.apiKey} autoFocus onEnter={save} />}
+                    {p.keyed && <Field label="API key" type="password" value={open.apiKey} onInput={(v) => setOpen({ ...open, apiKey: v })} mono error={errs.apiKey} autoFocus onEnter={() => void save()} />}
                     <Field label="Model" value={open.models} onInput={(v) => setOpen({ ...open, models: v })} mono error={errs.models} hint="Change it any time in Settings › Agent › Models." />
                     <ErrorNote error={act.error} />
-                    <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
+                    <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={() => void save()} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
                   </div>
                 )}
               </div>
             ))}
           </div>
           <div class="onb-mode">
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div>
               <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>What it may do on its own</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
