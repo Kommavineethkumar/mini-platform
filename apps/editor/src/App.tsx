@@ -3146,6 +3146,12 @@ export function App() {
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
       else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); loadedEditorCore()?.gotoLine(view.current); }
+      // With the keyboard in the file list or on a tab too. A page has no find bar of its own, so its text comes back with one.
+      else if (!e.shiftKey && k === "f" && view.current && (modeRef.current === "edit" || modeRef.current === "preview") && !document.querySelector('[aria-modal="true"], .qo')) {
+        e.preventDefault();
+        const open = () => { const v = view.current; if (v && modeRef.current === "edit") loadedEditorCore()?.openSearchPanel(v); };
+        if (modeRef.current === "edit") open(); else { setMode("edit"); requestAnimationFrame(open); }
+      }
       else if (e.shiftKey && k === "o") { if (act.current.openParts()) e.preventDefault(); }
       else if (e.shiftKey && k === "t" && closed.current.last(tabsRef.current.map((t) => t.path))) { e.preventDefault(); void act.current.reopenClosed(); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
