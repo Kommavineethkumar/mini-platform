@@ -225,7 +225,7 @@ describe("the card", () => {
 
   it("from More; gone with another file in front, and with the switch", async () => {
     await mount(); await open("price.ts"); await caret(3);
-    await press(root.querySelector('[aria-label="More"]')); await press(button("Why is this line here?"));
+    await press(root.querySelector('[aria-label="More"]')); expect(button("Why is this line here?")?.querySelector("svg")).toBeTruthy(); await press(button("Why is this line here?"));
     await until(() => expect(title()).toBe("Leave more time"));
     mocks.settings = {}; await say("settings", mocks.settings);
     expect(card()).toBeNull();
