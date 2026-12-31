@@ -97,6 +97,9 @@ function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">, wait
 export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked, shown = true, onHold, sentDraft }: { platform: DebriefPlatform; handoffs?: HandoffsView; messages?: SaidView; asked?: string | null; onAsked?: () => void; shown?: boolean; onHold?: (hold: boolean) => void; sentDraft?: string }) {
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
+  /** When these words were written: the page may stay open overnight before they become a draft. */
+  const wroteAt = useRef(Date.now());
+  useEffect(() => { wroteAt.current = Date.now(); }, [pasted]);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [rename, setRename] = useState({ from: "", to: "" }), [renamed, setRenamed] = useState("");
   const [more, setMore] = useState(false);
@@ -247,7 +250,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
     );
   }
 
-  const toDraft = () => { s.submitTranscript(pasted); setPasted(""); };
+  const toDraft = () => { s.submitTranscript(pasted, unfinished.from ?? wroteAt.current); setPasted(""); };
   const share = async () => {
     const title = st.preview?.handoff?.title;
     if (await s.publish() && team && title && s.state.published?.handoff) tell(team, "shared a handoff", { key: s.state.published.handoff, title });
