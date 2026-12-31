@@ -78,6 +78,8 @@ type SearchHit = { path: string; kind: string; size: number; mtime?: number; sni
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
 type StoredCheckpoint = Checkpoint & { pending?: true };
 const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000, SEARCH_CONCURRENCY = 8;
+/** A search by name goes on past the files it reads: a folder of tens of thousands of photos has the one that is looked for. */
+const MAX_SEARCH_NAMES = 100_000, SEARCH_MS = 4000;
 const MAX_KV_VALUE_BYTES = 1024 * 1024;
 const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint: Files keeps earlier versions of files up to about 1 MB.";
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
@@ -628,12 +630,15 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
-    const todo = [{ path: start, depth: 0 }];
+    // The nearest folders first, and what tools fill with thousands of files (node_modules) after everything else.
+    const todo = [{ path: start, depth: 0 }], late: typeof todo = [];
+    const ends = Date.now() + SEARCH_MS;
     const results: SearchHit[] = [];
     const when = (entry: EntryWire) => typeof entry.mtime === "number" ? { mtime: entry.mtime } : {};
-    let bytesScanned = 0, filesScanned = 0, nameOnly = 0, stopped = false;
-    while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
-      const dir = todo.pop();
+    let bytesScanned = 0, filesScanned = 0, filesRead = 0, nameOnly = 0, stopped = false;
+    const goesOn = () => results.length < 200 && (filesScanned < MAX_SEARCH_FILES || (filesScanned < MAX_SEARCH_NAMES && Date.now() < ends));
+    while (goesOn()) {
+      const dir = todo.shift() ?? late.shift();
       if (!dir) break;
       let entries: EntryWire[];
       try {
@@ -645,13 +650,13 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       } catch { stopped = true; continue; }
       const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
-        if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { stopped = true; break; }
+        if (filesScanned >= MAX_SEARCH_NAMES || results.length >= 200) { stopped = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git" || inTrash(rel)) continue;
         if (entry.name.includes("\\")) { stopped = true; continue; }
         if (entry.kind === "dir") {
           if (input.folders === true && !timed && foldSearchName(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
-          if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
+          if (dir.depth < depthLimit) (SKIPPED_FOLDERS.has(entry.name) ? late : todo).push({ path: rel, depth: dir.depth + 1 });
           else stopped = true;
           continue;
         }
@@ -668,14 +673,15 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
           // A picture, a sound, a zip: its name was all there is to look at.
         } else if (entry.size > MAX_FILE_SCAN || wordsOutOfReach(entry.name)) {
           nameOnly++;
-        } else if (bytesScanned + entry.size <= budget) {
+        } else if (filesRead < MAX_SEARCH_FILES && bytesScanned + entry.size <= budget) {
+          filesRead++;
           toRead.push({ rel, entry });
         } else {
           stopped = true;
         }
       }
       let idx = 0;
-      while (idx < toRead.length && results.length < 200 && bytesScanned < budget) {
+      while (idx < toRead.length && results.length < 200) {
         const batch: { rel: string; entry: EntryWire }[] = [];
         let plannedBytes = bytesScanned;
         while (idx < toRead.length && batch.length < SEARCH_CONCURRENCY) {
@@ -706,7 +712,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         }
       }
     }
-    if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) stopped = true;
+    if (todo.length || late.length) stopped = true;
     if (timed) results.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
     return { results, bytesScanned, truncated: stopped || nameOnly > 0, nameOnly, stopped };
   },
