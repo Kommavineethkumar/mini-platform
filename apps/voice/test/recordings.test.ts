@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { srt, soundFile, md, vtt, fileName } from "../src/recordings/exports";
-import { levelDigit, MAX_BYTES, readInfo, readMine, readWords, whole, type Recording } from "../src/recordings/model";
+import { levelDigit, MAX_BYTES, nameFor, readInfo, readMine, readWords, whole, type Recording } from "../src/recordings/model";
 import { passageTo, readBackTo } from "../src/recordings/passage";
 import { Player, type Sound } from "../src/recordings/player";
 import { hitsIn, findIn } from "../src/recordings/search";
@@ -90,7 +90,7 @@ it("reads damaged keys as nothing, never as something wrong", () => {
 
 it("groups by day", () => {
   const now = new Date(2026, 9, 14, 12).getTime(), at = (d: number) => dayGroup(new Date(2026, 9, 14 - d, 23).getTime(), now);
-  expect([at(0), at(1), at(3)]).toEqual(["Today", "Yesterday", "This week"]);
+  expect([at(0), at(1), at(3)]).toEqual(["Today", "Yesterday", "Last 7 days"]);
 });
 
 it("plays the parts one after another as one sound, and jumps in any of them", async () => {
@@ -113,4 +113,10 @@ it("plays the parts one after another as one sound, and jumps in any of them", a
   expect(p.at).toBe(1000);
   p.close();
   expect(made.every((s) => !s.playing)).toBe(true);
+});
+
+it("a recording that has no name says the year once that is over", () => {
+  const at = new Date(2026, 11, 31, 23, 50).getTime();
+  expect(nameFor(at, new Date(2026, 11, 31, 23, 59).getTime())).not.toContain("2026");
+  expect(nameFor(at, new Date(2027, 0, 1, 0, 5).getTime())).toContain("2026");
 });

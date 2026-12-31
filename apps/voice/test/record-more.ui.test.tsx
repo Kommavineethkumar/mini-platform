@@ -25,7 +25,7 @@ document.body.append(host);
 afterEach(async () => { await act(async () => { render(null, host); }); h.errors.length = 0; });
 
 /** The page as Voice draws it, with a session that answers `start` as service.ts does. */
-async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>; answers?: boolean; refuses?: string; /** What the session answers to Finish. */ stops?: Partial<RecState> } = {}) {
+async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>; answers?: boolean; refuses?: string; /** What the session answers to Finish. */ stops?: Partial<RecState>; speech?: object[] } = {}) {
   const asked: unknown[][] = [];
   const Page = () => {
     const [open, setOpen] = useState<Open | null>(o.open ?? null), [now, setNow] = useState<RecState>({ ...IDLE, ...o.now });
@@ -36,7 +36,7 @@ async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>
       if (a[0] === "stop") { const s = { ...IDLE, ...o.stops }; setNow(s); return s; }
       return true;
     } } as unknown as Recordings;
-    return <RecordingsPage v={{ status: { state: "up" }, recording: { current: undefined } } as unknown as VoiceView} host={{ speech: async () => ({ listeners: [], speakers: [] }) } as never} cfg={DEFAULTS} rec={r} open={open} onOpen={setOpen} />;
+    return <RecordingsPage v={{ status: { state: "up" }, recording: { current: undefined } } as unknown as VoiceView} host={{ speech: async () => ({ listeners: o.speech ?? [], speakers: [] }) } as never} cfg={DEFAULTS} rec={r} open={open} onOpen={setOpen} />;
   };
   await act(async () => { render(<Page />, host); });
   return asked;
@@ -115,4 +115,20 @@ it("Finish opens the recording, and stays in the list to say so when some of it 
   await press();
   expect(host.textContent).toContain("Nothing was recorded.");
   expect(host.textContent).not.toContain("no longer kept");
+});
+
+it("writes down every recording that waits for it with one press, and says what is missing while nothing can", async () => {
+  const todo = { ...part, text: "todo" as const }, list = [rec(), rec({ id: "standup2", title: "Two", parts: [todo] }), rec({ id: "standup3", title: "Three", parts: [{ ...part, text: "failed" }] })];
+  const asked = await page(list);
+  const line = () => host.querySelector(".un-said");
+  expect(line()?.textContent).toContain("2 recordings are not written down yet. That needs a speech model. Open Models");
+  await act(async () => { render(null, host); });
+  const again = await page(list, { speech: [{ id: "on-device", kind: "local_speech", model: "small", auto: true }] });
+  expect(asked).toEqual([]);
+  await click(line()?.querySelector("button"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(again).toEqual([["write", "standup2"], ["write", "standup3"]]);
+  await act(async () => { render(null, host); });
+  await page([list[0], list[1]] as Recording[]);
+  expect(line()).toBeNull();
 });
