@@ -50,7 +50,7 @@ afterEach(() => { for (const r of roots.splice(0)) { render(null, r); r.remove()
 function phone(c: ReturnType<typeof computer>, id: string, title: string, set = false) {
   const empty = emptySnapshot(), a: RemoteLiveActivity = { key: `core.timer/${id}`, appId: "core.timer", appName: "Timer", id, kind: "timer", title, endsAt: T0 + MIN };
   const apps = [{ id: "dev.mini.platform", name: "Platform tools", actions: Object.keys(c.does).map((x) => ({ id: x })) }], say = vi.fn();
-  const ctl = { snapshot: { ...empty, apps, shell: { ...empty.shell, activities: [a] } }, settings: { showTopbarActivities: true }, feedback: {}, visible: true, haptic: vi.fn(), say, send: c.send } as unknown as RemoteCtl;
+  const ctl = { snapshot: { ...empty, apps, shell: { ...empty.shell, activities: [a] } }, settings: { showTopbarActivities: true }, feedback: {}, visible: true, conn: "live", haptic: vi.fn(), say, send: c.send } as unknown as RemoteCtl;
   const Card = () => (set ? <SetTimer ctl={ctl} onClose={() => {}} /> : <WentOff ctl={ctl} went={useWentOff(ctl, true)} />);
   const root = document.createElement("div");
   document.body.append(root); roots.push(root);
@@ -107,6 +107,21 @@ describe("a reminder answered on the phone", () => {
     await two.press("Done");
     expect(await remindersOf(c.ctx)).toEqual(next);
     expect(await doneOf(c.ctx)).toHaveLength(1);
+  });
+
+  it("done on the computer, its card is gone when the phone is looked at again; one that still waits stays", async () => {
+    const c = computer(), when = new Date(T0 + MIN).toISOString();
+    for (const [id, text] of [["r1", "Call Ada"], ["r2", "Buy milk"]] as const) await setReminder(c.ctx, { id, text, at: when });
+    const one = phone(c, "r1", "Call Ada"), two = phone(c, "r2", "Buy milk");
+    await comes(c, "r1");
+    await fireReminder(c.own, { id: "r2" });
+    await doneReminder(c.ctx, { id: "r1" });
+    const look = () => act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(5); });
+    await look();
+    expect(one.root.textContent).toContain("Call Ada"); // it came just now: the computer may not have written it down yet
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await look();
+    expect([one.root.textContent, two.root.querySelector(".went-t")?.textContent]).toEqual(["", "Buy milk"]);
   });
 
   it("says so when the computer cannot be reached, and leaves the card to be pressed again", async () => {
