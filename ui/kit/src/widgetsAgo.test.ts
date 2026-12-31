@@ -28,6 +28,14 @@ describe("wgAgo", () => {
     expect(wgAgo(twoDaysBack, now)).not.toBe("Yesterday");
   });
 
+  it("means the same day everywhere: the words outside widgets go by the calendar too", () => {
+    const now = at(10, 9), monday = at(8, 20); // Wednesday morning, and 37 hours before it
+    expect(ago(monday, now)).toBe(wgAgo(monday, now));
+    expect(ago(monday, now)).not.toBe("Yesterday");
+    expect(ago(at(9, 1), at(10, 2))).toBe("Yesterday");
+    expect(ago(now - (59 * 60 + 40) * 1000, now)).toBe("1 h ago");
+  });
+
   it("gives the year of a day that could be taken for a newer one", () => {
     const now = new Date(2026, 11, 25, 12).getTime(), lastYear = new Date(2025, 11, 28, 12).getTime(), spring = new Date(2026, 0, 5, 12).getTime();
     for (const say of [ago, wgAgo]) {
