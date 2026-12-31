@@ -623,7 +623,7 @@ export function App() {
     const to = (ts: Tab[]) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t));
     desks.patch(path, patch); tabsRef.current = to(tabsRef.current); setTabs(to);
   }, []);
-  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
+  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current && states.current.has(path) ? view.current.state : states.current.get(path)); // with a picture in front the view still holds the text shown before it
 
   /** What to keep as the draft of `path` right now, or null when it is clean, closed, or belongs to another workspace. */
   const draftSource = (ws: string, path: string) => {
