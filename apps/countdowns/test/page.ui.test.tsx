@@ -193,3 +193,9 @@ it("brings back what was deleted a while ago, also when nothing is left", async 
   const saved: Blob[] = [], was = URL.createObjectURL; URL.createObjectURL = (b) => { saved.push(b as Blob); return "blob:x"; }; await menuItem("Save as a calendar file"); URL.createObjectURL = was; expect(await saved[0]?.text()).toContain("SUMMARY:Exam"); expect(text()).toContain("Saving “Countdowns 2026-12-24.ics”");
   host.clock.advance(1000); await host.run(worker, "countdowns.delete.v1", { id }); host.clock.advance(32 * 86_400_000); expect(await host.run(worker, "countdowns.deleted.v1", {})).toEqual({ deleted: [] });
 });
+it("goes back with Escape from the box of a step too", async () => {
+  await add("Exam 14 March", { steps: [{ text: "Book a room" }] }); await mount(); await press("Exam");
+  const box = root.querySelector<HTMLInputElement>('.cd-mark input[type="checkbox"]') as HTMLInputElement;
+  await act(async () => { box.focus(); box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle();
+  expect(root.querySelector(".cd-page")).toBeNull(); expect(focused()).toContain("Exam");
+});

@@ -116,3 +116,38 @@ it("says so when there is nothing to look back on, and cheers a long run once it
   await start(); await press("How it is going");
   expect(says()).toContain("Nothing to look back on yet");
 });
+
+/** What a screen reader is told without being asked. */
+const told = () => [...document.querySelectorAll('[role="status"]')].map((e) => (e.textContent ?? "").trim()).filter(Boolean);
+/** The box that has the keyboard, and what is said of it. */
+const here = () => { const el = document.activeElement as HTMLInputElement; return { box: nameOf(el), invalid: el.getAttribute("aria-invalid"), says: document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent }; };
+
+it("says the day that came when it goes to the day beside it, and how another stretch of time went", async () => {
+  await kept("Read", [1, 2, 3, 4, 6, 7, 8]);
+  await start();
+  await press("How it is going");
+  expect(told()).toEqual([]);
+  await press("Year");
+  expect(told()).toEqual([expect.stringMatching(/^\d+% done in the last/)]);
+  await press("Month");
+  await press("Saturday 19 December: 0 of 1 done");
+  expect(told().some((t) => t.includes("December"))).toBe(false);
+  await press("The day before");
+  expect(told()).toContain("Friday 18 December: 1 of 1 done");
+});
+
+it("a day that cannot be is said at its own box, which has the keyboard then", async () => {
+  await kept("Read", [1, 2, 3]);
+  await start();
+  await press("More for Read"); await press("Pause until a day…");
+  const again = control("Start again on") as HTMLInputElement;
+  await act(async () => { again.value = "2026-12-01"; again.dispatchEvent(new Event("input", { bubbles: true })); again.dispatchEvent(new Event("change", { bubbles: true })); });
+  await press("Pause");
+  expect(here()).toEqual({ box: "Start again on", invalid: "true", says: "Choose a day that is still to come." });
+  await press("Cancel");
+  await press("More"); await press("Days off…");
+  const last = control("Last day off") as HTMLInputElement;
+  await act(async () => { last.value = "2026-12-01"; last.dispatchEvent(new Event("input", { bubbles: true })); last.dispatchEvent(new Event("change", { bubbles: true })); });
+  await press("Plan a day off");
+  expect(here()).toEqual({ box: "Last day off", invalid: "true", says: "Choose a last day off that is not before the first one." });
+});

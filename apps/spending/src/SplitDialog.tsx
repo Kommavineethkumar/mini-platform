@@ -14,9 +14,11 @@ interface Row { key: number; category: string; amount: string; minor?: number; w
 export function SplitDialog({ desk, entry, onClose }: { desk: Desk; entry: EntryOut; onClose: () => void }) {
   const { money, setup } = desk, whole = minorOf(entry.amount, money), next = useRef(2);
   const [rows, setRows] = useState<Row[]>([{ key: 0, category: entry.category, amount: "", what: "" }, { key: 1, category: "", amount: "", what: "" }]);
-  const [words, setWords] = useState(false), [problem, setProblem] = useState<string | null>(null), [wrong, setWrong] = useState<{ key: number; help: string } | null>(null), [busy, setBusy] = useState(false);
+  const [words, setWords] = useState(false), [problem, setProblem] = useState<string | null>(null), [wrong, setWrong] = useState<{ key: number; help: string; /** It has no category; the words stand on top. */ category?: true } | null>(null), [busy, setBusy] = useState(false);
   const list = useRef<HTMLUListElement>(null), added = useRef(false);
   useKeepFocus(list);
+  // The part that is wrong has the keyboard: its number is in the name of its box.
+  useEffect(() => { if (wrong) list.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
   // A new part begins with its category.
   useEffect(() => { if (added.current) { added.current = false; list.current?.querySelector<HTMLElement>("li:last-child select")?.focus(); } }, [rows.length]);
 
@@ -37,10 +39,11 @@ export function SplitDialog({ desk, entry, onClose }: { desk: Desk; entry: Entry
   async function save(): Promise<void> {
     if (busy) return;
     const parts: { amount: number; category: string; what?: string }[] = [];
+    setProblem(null); setWrong(null);
     for (const [i, r] of rows.entries()) {
       const a = r.amount.trim() ? amountIn(r) : { help: "Give this part an amount, or take it out." };
       if ("help" in a) { setWrong({ key: r.key, help: a.help }); return; }
-      if (!r.category) { setProblem(`Choose a category for part ${i + 1}.`); return; }
+      if (!r.category) { setProblem(`Choose a category for part ${i + 1}.`); setWrong({ key: r.key, help: "", category: true }); return; }
       parts.push({ amount: toDecimal(a.minor, money.cash), category: r.category, ...(words && r.what.trim() ? { what: r.what } : {}) });
     }
     if (left) { setProblem(left > 0 ? `${money.say(left)} is left. Give it to one of the parts.` : `The parts come to ${money.say(-left)} more than ${money.say(whole)}.`); return; }
@@ -66,8 +69,8 @@ export function SplitDialog({ desk, entry, onClose }: { desk: Desk; entry: Entry
         <ul ref={list} class="split-rows" role="list">
           {rows.map((r, i) => (
             <li key={r.key} data-more={rows.length > 2 || undefined}>
-              <Select ariaLabel={`Category of part ${i + 1}`} value={r.category} options={r.category ? categories : [{ value: "", label: "Category" }, ...categories]} onChange={(category) => change(r.key, { category })} />
-              <div class="split-amount"><Field ariaLabel={`Amount of part ${i + 1} (${setup.currency.symbol})`} placeholder="Amount" value={r.amount} onInput={(amount) => change(r.key, { amount, minor: undefined })} error={wrong?.key === r.key ? wrong.help : undefined} /></div>
+              <Select ariaLabel={`Category of part ${i + 1}`} value={r.category} options={r.category ? categories : [{ value: "", label: "Category" }, ...categories]} onChange={(category) => change(r.key, { category })} invalid={wrong?.key === r.key && !!wrong.category} />
+              <div class="split-amount"><Field ariaLabel={`Amount of part ${i + 1} (${setup.currency.symbol})`} placeholder="Amount" value={r.amount} onInput={(amount) => change(r.key, { amount, minor: undefined })} error={wrong?.key === r.key && !wrong.category ? wrong.help : undefined} /></div>
               {rows.length > 2 && <IconButton icon="x" label={`Take out part ${i + 1}`} onClick={() => { setProblem(null); setWrong(null); setRows(rows.filter((x) => x !== r)); }} />}
               {words && <div class="split-words"><Field ariaLabel={`What part ${i + 1} was for`} placeholder={entry.what || "What it was for"} value={r.what} onInput={(v) => change(r.key, { what: v.slice(0, WHAT_MAX) })} /></div>}
             </li>

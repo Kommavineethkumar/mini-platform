@@ -2,11 +2,14 @@
 // "Change the water filter, a month ago" says at once when it is due next. The line stays while Chores is open, so the second and
 // third chore are as quick as the first, and it never comes back to a list that has chores.
 import { Button, Chip, ChipGroup, ErrorNote, Field } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { FormValues } from "./ChoreForm";
 import { STARTERS } from "./ideas";
 import { lastChoices, readLine, saysOf } from "./typed";
 import { explain } from "./useChores";
+
+/** How long the person pauses before the reading is said aloud. */
+const SAY_MS = 700;
 
 /** The keyboard goes to the line, once it is drawn. */
 export const focusLine = (): void => { requestAnimationFrame(() => document.querySelector<HTMLElement>(".ch-start input")?.focus()); };
@@ -14,6 +17,9 @@ export const focusLine = (): void => { requestAnimationFrame(() => document.quer
 export function StartLine({ have, today, first, onAdd, onForm, onIdeas }: { have: readonly string[]; today: string; first: boolean; onAdd: (v: FormValues) => Promise<void>; /** The whole form, for a press with nothing typed. */ onForm: () => void; onIdeas: () => void }) {
   const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const read = readLine(text, today), asks = read && !read.lastDone;
+  // What it is read as stands under the box: with a screen reader it is heard there, and so is the question that came.
+  const sentence = read ? `${[read.name, saysOf(read, today).replaceAll(" · ", ", ")].filter(Boolean).join(", ")}.${asks ? " When did you last do it?" : ""}` : "", [said, setSaid] = useState("");
+  useEffect(() => { const t = setTimeout(() => setSaid(sentence), sentence ? SAY_MS : 0); return () => clearTimeout(t); }, [sentence]);
   const left = STARTERS.filter((i) => !have.some((n) => n.toLowerCase() === i.name.toLowerCase()));
   async function add(lastDone?: string) {
     if (!read || busy) return;
@@ -32,6 +38,7 @@ export function StartLine({ have, today, first, onAdd, onForm, onIdeas }: { have
         <Button kind={first ? "primary" : ""} haspopup={read ? undefined : "dialog"} onClick={() => (read ? void add() : onForm())}>Add chore</Button>
       </div>
       <ErrorNote error={error} />
+      <p class="sr-only" role="status">{said}</p>
       {read && <p class="ch-reads">{`${read.name} · ${saysOf(read, today)}`}</p>}
       {asks ? (
         <div class="ch-ask"><span id="ch-ask">When did you last do it?</span>

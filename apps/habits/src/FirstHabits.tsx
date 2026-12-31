@@ -1,11 +1,14 @@
 // The first habits: a few common ones to tick at once, and one line for a person's own. They stand in the rows of the list they
 // go to, so the first tick is already the real thing. They stay while Habits is open, and never come back to a list with habits.
 import { Button, Field, Icon, LinkButton } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { type HabitView, STARTERS } from "./core";
 import type { Details } from "./edits";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { oftenOf, readLine } from "./typed";
+
+/** How long the person pauses before the reading is said aloud. */
+const SAY_MS = 700;
 
 /** `done`: the person says they did it today. Answers whether it was added. */
 export type OnStart = (details: Details & { name: string }, done: boolean) => Promise<boolean>;
@@ -15,6 +18,9 @@ export const focusStart = (root: HTMLElement | null): void => root?.querySelecto
 
 export function StartRows({ taken, first, onStart, onMore }: { taken: readonly HabitView[]; first: boolean; onStart: OnStart; /** The whole form, with what was typed so far. */ onMore: (from?: Details) => void }) {
   const [text, setText] = useState(""), read = readLine(text);
+  // What the line is read as stands under it, and is heard there too.
+  const sentence = read ? `${read.name}, ${oftenOf(read)}` : "", [said, setSaid] = useState("");
+  useEffect(() => { const t = setTimeout(() => setSaid(sentence), sentence ? SAY_MS : 0); return () => clearTimeout(t); }, [sentence]);
   const left = STARTERS.filter((s) => !taken.some((h) => h.name.toLowerCase() === s.toLowerCase()));
   const add = async () => { if (read && (await onStart(read, false))) setText(""); };
   return (
@@ -34,6 +40,7 @@ export function StartRows({ taken, first, onStart, onMore }: { taken: readonly H
       )}
       <div class="start-own">
         <div class="start-line"><Field ariaLabel="A habit of your own" placeholder="Your own, such as Piano twice a week" value={text} onInput={setText} onEnter={() => void add()} /><Button disabled={!read} onClick={() => void add()}>Add</Button></div>
+        <p class="sr-only" role="status">{said}</p>
         <p class="muted">{read ? `${read.name} · ${oftenOf(read)}. ` : ""}<LinkButton onClick={() => { onMore(read ?? undefined); setText(""); }}>{read ? "Change that" : "Choose days, an amount or a start date"}</LinkButton></p>
       </div>
     </section>

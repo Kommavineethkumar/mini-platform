@@ -53,16 +53,16 @@ export function ListCard({ list, onCopy, onRename, onRemove, onClose }: { list: 
 }
 
 export function RenameDialog({ list, onRename, onClose }: { list: string; onRename: (to: string) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState(list), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const form = useRef<HTMLFormElement>(null), [name, setName] = useState(list), [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function save() {
     if (busy) return;
-    if (!name.trim()) { setError("Give the list a name, like “Book club”."); return; }
+    if (!name.trim()) { setError("Give the list a name, like “Book club”."); form.current?.querySelector("input")?.focus(); return; }
     setBusy(true); setError("");
     try { await onRename(name.trim()); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
     <Dialog title="Rename list" width={380} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Rename</BusyButton></>}>
-      <form class="wr-form" onSubmit={(e) => { e.preventDefault(); void save(); }}><Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, LIST_MAX)); setError(""); }} onEnter={() => void save()} autoFocus /><ErrorNote error={error} /></form>
+      <form ref={form} class="wr-form" onSubmit={(e) => { e.preventDefault(); void save(); }}><Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, LIST_MAX)); setError(""); }} onEnter={() => void save()} autoFocus invalid={!!error && !name.trim()} describedBy="wr-rename-says" /><ErrorNote id="wr-rename-says" error={error} /></form>
     </Dialog>
   );
 }

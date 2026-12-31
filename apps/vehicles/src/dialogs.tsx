@@ -1,7 +1,7 @@
 // The four forms. Each stays open with its problem beside what was typed until the worker has kept it.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, Select, useFieldId } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, Select } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { type Book, distanceText, distanceWord, economiesOf, type Economy, economyOf, economyUnit, type FillRow, fuelWords, isUse, type Kind, type PaperRow, rateOf, readAmount, readOdometer, type VehicleRow, type WorkRow } from "./core";
 import { CURRENCIES } from "@mini/types/currencies";
@@ -11,23 +11,34 @@ import { readPrice, toDecimal, toKept } from "./money";
 import { sayMoney } from "./viewMoney";
 
 type Input = Record<string, unknown>;
-interface FormProps { title: string; sub?: string; typed: unknown; saveLabel: string; /** What to send, or a sentence that says what is missing. */ read: () => Input | string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; /** What changed in it, and the way back. */ onHistory?: () => void; onClose: () => void; children: ComponentChildren }
+/** What is missing or cannot be read, and the box it is about. */
+interface Wrong { at: string; text: string }
+/** What to say at a box. */
+type Err = (at: string) => string | undefined;
+interface FormProps { title: string; sub?: string; typed: unknown; saveLabel: string; /** What to send, or what is missing. */ read: () => Input | { wrong: Wrong }; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; /** What changed in it, and the way back. */ onHistory?: () => void; onClose: () => void; children: (err: Err) => ComponentChildren }
 
 function Form({ title, sub, typed, saveLabel, read, onSave, onDelete, onHistory, onClose, children }: FormProps) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), errorId = useFieldId("vh-error");
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [wrong, setWrong] = useState<Wrong | null>(null), form = useRef<HTMLFormElement>(null), holds = JSON.stringify(typed);
+  // The box that is wrong has the keyboard and its words; typing on takes them away.
+  useEffect(() => { if (wrong) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
+  useEffect(() => setWrong(null), [holds]);
   async function run(work: () => Promise<void>) {
     if (busy) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setWrong(null);
     try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
   }
-  const save = () => { const i = read(); if (typeof i === "string") setError(i); else void run(() => onSave(i)); };
+  const save = () => {
+    const i = read();
+    if ("wrong" in i) { setError(""); setWrong(i.wrong as Wrong); } else void run(() => onSave(i));
+  };
   return (
     <Dialog title={title} sub={sub} width={440} typed={typed} onClose={onClose}
       footer={<>{onDelete && <span class="vh-foot-start"><Button kind="ghost" disabled={busy} onClick={() => void run(onDelete)}>Delete</Button>{onHistory && <Button kind="ghost" disabled={busy} haspopup="dialog" onClick={onHistory}>History</Button>}</span>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{saveLabel}</BusyButton></>}>
-      <form class="vh-form" aria-describedby={error ? errorId : undefined} onSubmit={(e) => { e.preventDefault(); save(); }}
+      <form ref={form} class="vh-form" onSubmit={(e) => { e.preventDefault(); save(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && !e.isComposing && e.target instanceof HTMLInputElement && e.target.type !== "checkbox") { e.preventDefault(); save(); } }}>
-        {children}
-        <ErrorNote id={errorId} error={error} />
+        {children((at) => (wrong?.at === at ? wrong.text : undefined))}
+        <ErrorNote error={error} />
       </form>
     </Dialog>
   );
@@ -50,6 +61,8 @@ function typedCost(text: string, was: number | undefined, code: string): { minor
 const shownNumber = (n: number | undefined): string => (n === undefined ? "" : String(n));
 const costLabel = (v: VehicleRow): string => { const c = CURRENCIES.find((x) => x.code === v.currency); return `Cost (${c?.symbol ?? v.currency})`; };
 
+const wrongAt = (at: string, text: string): { wrong: Wrong } => ({ wrong: { at, text } });
+
 interface Common { book: Book; today: string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onHistory?: () => void; onClose: () => void }
 
 export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow }) {
@@ -60,23 +73,23 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
   const rate = "minor" in paid && paid.minor && much ? `${sayMoney(rateOf(paid.minor, much, v.currency), v.currency)} for each ${words.one}` : "";
   const read = () => {
     const at = typedNumber(odometer, row?.odometer, readOdometer);
-    if (at === null) return "Type what the odometer shows.";
-    if (at === undefined) return "Type the odometer as a number, like 23410.";
-    if (!much) return "Type how much went in as a number, like 32.5.";
-    if ("help" in paid) return paid.help;
+    if (at === null) return wrongAt("odometer", "Type what the odometer shows.");
+    if (at === undefined) return wrongAt("odometer", "Type the odometer as a number, like 23410.");
+    if (!much) return wrongAt("amount", "Type how much went in as a number, like 32.5.");
+    if ("help" in paid) return wrongAt("cost", paid.help);
     return details(row, { odometer: at, amount: much, cost: paid.minor === null ? null : toDecimal(paid.minor), day, full, missed });
   };
   return (
-    <Form title={row ? "Change the fill-up" : "Add fill-up"} sub={v.name} typed={[odometer, amount, cost, full, missed, day]} saveLabel={row ? "Save changes" : "Add fill-up"} read={read} {...rest}>
-      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus hint={row ? undefined : odometerHint(typedNumber(odometer, undefined, readOdometer), much, { full, missed }, book)} />
+    <Form title={row ? "Change the fill-up" : "Add fill-up"} sub={v.name} typed={[odometer, amount, cost, full, missed, day]} saveLabel={row ? "Save changes" : "Add fill-up"} read={read} {...rest}>{(err) => <>
+      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus error={err("odometer")} hint={row ? undefined : odometerHint(typedNumber(odometer, undefined, readOdometer), much, { full, missed }, book)} />
       <div class="vh-pair">
-        <Field label={words.many} value={amount} onInput={setAmount} />
-        <Field label={costLabel(v)} value={cost} onInput={setCost} hint={rate || undefined} />
+        <Field label={words.many} value={amount} onInput={setAmount} error={err("amount")} />
+        <Field label={costLabel(v)} value={cost} onInput={setCost} error={err("cost")} hint={rate || undefined} />
       </div>
       <Checkbox checked={full} onChange={setFull} label={v.fuel === "kwh" ? "Charged to full" : "Filled to the top"} sub={`${isUse(v) ? "What it uses" : "How far it goes"} is worked out from one full ${v.fuel === "kwh" ? "charge" : "tank"} to the next.`} />
       {(book.fills.length > (row ? 1 : 0) || missed) && <Checkbox checked={missed} onChange={setMissed} label="I left out a fill-up before this one" />}
       <DateField label="Date" value={day} max={today} onInput={setDay} />
-    </Form>
+    </>}</Form>
   );
 }
 
@@ -84,10 +97,10 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
 const SERVICE_EVERY = [5000, 10_000];
 const WORK = ["Service", "Tyres", "Battery", "Brakes", "Repair"], PAPERS = ["Insurance", "Pollution check", "Road tax", "Licence", "Next service"];
 
-function What({ label, value, onChange, starters, focus }: { label: string; value: string; onChange: (v: string) => void; starters: readonly string[]; focus: boolean }) {
+function What({ label, value, onChange, starters, focus, error }: { error: string | undefined; label: string; value: string; onChange: (v: string) => void; starters: readonly string[]; focus: boolean }) {
   return (
     <div class="vh-what">
-      <Field label={label} value={value} onInput={onChange} autoFocus={focus} />
+      <Field label={label} value={value} onInput={onChange} autoFocus={focus} error={error} />
       <ChipGroup label="Common ones">{starters.map((s) => <Chip key={s} pressed={value === s} onClick={() => onChange(s)}>{s}</Chip>)}</ChipGroup>
     </div>
   );
@@ -98,21 +111,21 @@ export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow
   const [what, setWhat] = useState(row?.what ?? ""), [day, setDay] = useState(row?.day ?? today), [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [cost, setCost] = useState(shownNumber(row?.cost)), [note, setNote] = useState(row?.note ?? "");
   const read = () => {
     const at = typedNumber(odometer, row?.odometer, readOdometer), paid = typedCost(cost, row?.cost, v.currency);
-    if (!what.trim()) return "Say what was done, like Service or Tyres.";
-    if (at === undefined) return "Type the odometer as a number, like 23410.";
-    if ("help" in paid) return paid.help;
+    if (!what.trim()) return wrongAt("what", "Say what was done, like Service or Tyres.");
+    if (at === undefined) return wrongAt("odometer", "Type the odometer as a number, like 23410.");
+    if ("help" in paid) return wrongAt("cost", paid.help);
     return details(row, { what, day, odometer: at, cost: paid.minor === null ? null : toDecimal(paid.minor), note });
   };
   return (
-    <Form title={row ? "Change the work" : "Add work done"} sub={v.name} typed={[what, day, odometer, cost, note]} saveLabel={row ? "Save changes" : "Add work"} read={read} {...rest}>
-      <What label="What was done" value={what} onChange={setWhat} starters={offered(WORK, book.works.map((w) => w.what))} focus={!row} />
+    <Form title={row ? "Change the work" : "Add work done"} sub={v.name} typed={[what, day, odometer, cost, note]} saveLabel={row ? "Save changes" : "Add work"} read={read} {...rest}>{(err) => <>
+      <What label="What was done" value={what} onChange={setWhat} starters={offered(WORK, book.works.map((w) => w.what))} focus={!row} error={err("what")} />
       <div class="vh-pair">
         <DateField label="Date" value={day} max={today} onInput={setDay} />
-        <Field label={`Odometer (${distanceWord(v.distance)}), optional`} value={odometer} onInput={setOdometer} />
+        <Field label={`Odometer (${distanceWord(v.distance)}), optional`} value={odometer} onInput={setOdometer} error={err("odometer")} />
       </div>
-      <Field label={`${costLabel(v)}, optional`} value={cost} onInput={setCost} />
+      <Field label={`${costLabel(v)}, optional`} value={cost} onInput={setCost} error={err("cost")} />
       <Field label="Note, optional" value={note} onInput={setNote} placeholder="The garage, the make of the tyres" />
-    </Form>
+    </>}</Form>
   );
 }
 
@@ -124,21 +137,21 @@ export function PaperForm({ row, start = "", done, book, today, ...rest }: Commo
   const from = done && until === (row?.until ?? "") ? done : isDay(until) && until >= today ? until : today, on = !!until && from !== done;
   const read = () => {
     const due = typedNumber(at, row?.atOdometer, readOdometer);
-    if (!what.trim()) return "Say what runs out, like Insurance or Next service.";
-    if (due === undefined) return "Type the odometer as a number, like 30000.";
-    if (!until && due === null) return byOdometer ? "Give the day it is due, or what the odometer shows then." : "Give the last day.";
+    if (!what.trim()) return wrongAt("what", "Say what runs out, like Insurance or Next service.");
+    if (due === undefined) return wrongAt("odometer", "Type the odometer as a number, like 30000.");
+    if (!until && due === null) return wrongAt("until", byOdometer ? "Give the day it is due, or what the odometer shows then." : "Give the last day.");
     return details(row, { what, until, atOdometer: due });
   };
   return (
-    <Form title={done ? "When is the next one?" : row ? "Change or renew" : "Add what runs out"} sub={v.name} typed={[what, until, at]} saveLabel={row ? "Save changes" : "Add"} read={read} {...rest}>
-      <What label="What runs out" value={what} onChange={setWhat} starters={row ? PAPERS : PAPERS.filter((p) => p === what || !book.papers.some((x) => x.what.toLowerCase() === p.toLowerCase()))} focus={!row && !start} />
+    <Form title={done ? "When is the next one?" : row ? "Change or renew" : "Add what runs out"} sub={v.name} typed={[what, until, at]} saveLabel={row ? "Save changes" : "Add"} read={read} {...rest}>{(err) => <>
+      <What label="What runs out" value={what} onChange={setWhat} starters={row ? PAPERS : PAPERS.filter((p) => p === what || !book.papers.some((x) => x.what.toLowerCase() === p.toLowerCase()))} focus={!row && !start} error={err("what")} />
       <div class="vh-what">
-        <DateField label={byOdometer ? "Due on" : "Last day"} value={until} onInput={setUntil} />
+        <DateField label={byOdometer ? "Due on" : "Last day"} value={until} onInput={setUntil} error={err("until")} />
         <div class="vh-inline"><Button size="sm" onClick={() => setUntil(addMonths(from, 6))}>{on ? "6 months on" : "In 6 months"}</Button><Button size="sm" onClick={() => setUntil(addMonths(from, 12))}>{on ? "1 year on" : "In 1 year"}</Button></div>
       </div>
-      {byOdometer && <div class="vh-what"><Field label={`Or when the odometer shows (${distanceWord(v.distance)})`} value={at} onInput={setAt} hint={book.odometer === undefined ? undefined : `It shows ${distanceText(book.odometer, v)} now`} />
+      {byOdometer && <div class="vh-what"><Field label={`Or when the odometer shows (${distanceWord(v.distance)})`} value={at} onInput={setAt} error={err("odometer")} hint={book.odometer === undefined ? undefined : `It shows ${distanceText(book.odometer, v)} now`} />
         {book.odometer !== undefined && <div class="vh-inline">{SERVICE_EVERY.map((far) => <Button key={far} size="sm" onClick={() => setAt(String(Math.round((book.odometer ?? 0) + far)))}>{`${distanceText(far, v)} from now`}</Button>)}</div>}</div>}
-    </Form>
+    </>}</Form>
   );
 }
 
@@ -151,11 +164,11 @@ export function VehicleForm({ row, currency, kind: first = "car", ...rest }: { r
   // The likeliest for these units until the person picks one.
   const [picked, setPicked] = useState<Economy>(), ways = economiesOf({ distance, fuel, currency: code }), economy = economyOf({ distance, fuel, currency: code, economy: picked ?? row?.economy });
   const label = (c: (typeof CURRENCIES)[number]) => `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})`;
-  const read = () => (name.trim() ? details(row, { name, kind, distance, fuel, currency: code, ...(picked === economy ? { economy } : {}) }) : "Give it a name, like Swift or Activa.");
+  const read = () => (name.trim() ? details(row, { name, kind, distance, fuel, currency: code, ...(picked === economy ? { economy } : {}) }) : wrongAt("name", "Give it a name, like Swift or Activa."));
   return (
-    <Form title={row ? "Change vehicle" : "Add vehicle"} typed={[name, kind, distance, fuel, code, picked]} saveLabel={row ? "Save changes" : "Add vehicle"} read={read} {...rest}>
+    <Form title={row ? "Change vehicle" : "Add vehicle"} typed={[name, kind, distance, fuel, code, picked]} saveLabel={row ? "Save changes" : "Add vehicle"} read={read} {...rest}>{(err) => <>
       <Segmented kind="choice" label="Kind" value={kind} onChange={setKind} items={KIND_WORDS} />
-      <Field label="Name" value={name} onInput={setName} placeholder={kind === "scooter" ? "Activa" : kind === "bike" ? "Pulsar" : "Swift"} autoFocus />
+      <Field label="Name" value={name} onInput={setName} placeholder={kind === "scooter" ? "Activa" : kind === "bike" ? "Pulsar" : "Swift"} autoFocus error={err("name")} />
       <Disclosure title="Units and money" defaultOpen={!!row}>
         <div class="vh-form">
           <div class="vh-pair">
@@ -166,6 +179,6 @@ export function VehicleForm({ row, currency, kind: first = "car", ...rest }: { r
           <Select label="Money" value={code} onChange={setCode} hint={row ? "Numbers stay as you wrote them. Nothing is converted." : undefined} options={[...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: label(c) }))} />
         </div>
       </Disclosure>
-    </Form>
+    </>}</Form>
   );
 }

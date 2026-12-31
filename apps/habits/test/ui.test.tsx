@@ -96,6 +96,9 @@ describe("the first time", () => {
     await open();
     await type("A habit of your own", "Piano on Mon and Thu");
     expect(text()).toContain("Piano · Mon and Thu.");
+    // It is said as well, once the typing stops.
+    await act(async () => { await new Promise((r) => setTimeout(r, 750)); });
+    expect([...document.querySelectorAll('[role="status"]')].map((e) => e.textContent)).toContain("Piano, Mon and Thu");
     await key("Enter");
     expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ name: "Piano", days: ["mon", "thu"], today: { state: "open" } });
     expect((control("A habit of your own") as HTMLInputElement).value).toBe("");

@@ -68,7 +68,7 @@ export function YearPage({ review, years, today, openId, onYear, onOpen, onGoal,
     <div class="wr-year">
       <div class="wr-year-nav">
         {years.length > 1 && <IconButton icon="left" label={older ? `Go back to ${older}` : "No year before this one"} disabled={!older} onClick={() => older && onYear(older)} />}
-        <h2 class="wr-year-name num">{year}</h2>
+        <h2 class="wr-year-name num" aria-live="polite">{year}</h2>
         {years.length > 1 && <IconButton icon="right" label={newer ? `Go on to ${newer}` : "No year after this one"} disabled={!newer} onClick={() => newer && onYear(newer)} />}
         {review.count > 0 && <Button size="sm" icon="copy" onClick={onCopy}>Copy as text</Button>}
       </div>

@@ -25,6 +25,7 @@ export function ExercisesTab({ desk }: { desk: Desk }) {
   return (
     <div class="tab" ref={box}>
       {all.length >= SEARCH_FROM && <Field icon="search" ariaLabel="Find an exercise" placeholder="Find an exercise" value={text} onInput={setText} />}
+      <p class="sr-only" role="status">{text.trim() && shown.length ? `${counted(shown.length, "exercise")} found` : ""}</p>
       {shown.length === 0 && <EmptyPanel size="compact" icon="search" announce title={`No exercise of yours fits “${text.trim()}”`} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" class="rows mini-home-list" onKeyDown={moveRows}>

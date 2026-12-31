@@ -50,10 +50,10 @@ function ThoughtForm({ was, title, at: here, onSave, onClose }: { was?: Thought;
     <form ref={form} class="wr-thought-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); void save(); }
     }}>
-      <TextArea label="What do you want to keep" value={text} onInput={(v) => { setText(v); setError(""); }} rows={3} placeholder="A thought, or a line you liked" />
+      <TextArea label="What do you want to keep" value={text} onInput={(v) => { setText(v); setError(""); }} rows={3} placeholder="A thought, or a line you liked" invalid={!!error && !text.trim()} describedBy="wr-thought-says" />
       <Checkbox checked={quote} onChange={setQuote} label="These are its own words" />
       <Field label="Where in it (optional)" value={at} onInput={setAt} placeholder="Page 143" onEnter={() => void save()} />
-      <ErrorNote error={error} />
+      <ErrorNote id="wr-thought-says" error={error} />
       <div class="wr-acts"><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{was ? "Save changes" : "Keep it"}</BusyButton><Button onClick={leave}>Cancel</Button></div>
     </form>
   );

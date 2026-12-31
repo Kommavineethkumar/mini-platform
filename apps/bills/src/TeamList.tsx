@@ -144,6 +144,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     <div class="bi-team">
       <TeamNote subs={subs} />
       {(rows.length >= SEARCH_FROM || looking) && <SearchField label={`Search what ${team} pays for`} placeholder="Search" value={query} onInput={setQuery} />}
+      <p class="sr-only" role="status">{looking && shown.length + wanted.length ? `${shown.length + wanted.length} found` : ""}</p>
       {shown.length === 0 && wanted.length === 0 && <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all subscriptions", onClick: () => setQuery("") }} />}
       <Rows box={list}>
         {group("asked", asked.length === 1 ? "Do you use this?" : "Do you use these?", asked, uses, true)}
