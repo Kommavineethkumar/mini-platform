@@ -200,3 +200,19 @@ it.each<[string, Parameters<typeof use>[0], string, Record<string, unknown>, (by
   expect(now).toContainEqual(there);
   expect(now).not.toEqual([...had, there]);
 }, seed));
+it("Till: a sale reads the day of each sale a few times, however many days there are", async () => {
+  const many = Array.from({ length: 2000 }, (_, i) => ({ id: `s${i}`, at: Date.now() - Math.floor(i / 10) * 86400000, lines: [{ pid: "p", name: "Tea", price: 4, qty: 1, c: 1 }], off: 0, total: 4, pay: "cash", given: null }));
+  await use(till, async (by) => {
+    by.every(".good")[0]?.click();
+    const month = vi.spyOn(Date.prototype, "getMonth");
+    await by.send("#slip");
+    const read = month.mock.calls.length;
+    month.mockRestore();
+    expect(by.saved("sales")).toHaveLength(2001);
+    expect(read).toBeLessThan(20_000);
+    by.every('[data-view="takings"]')[0]?.click();
+    expect(by.text("#day-name")).toBe("Today");
+    expect(by.text("#day-total")).toContain("11 sales");
+    expect(by.every("#days li")).toHaveLength(200);
+  }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: null }], "app:sales": many });
+});
