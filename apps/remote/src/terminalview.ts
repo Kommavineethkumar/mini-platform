@@ -8,6 +8,8 @@
 //   POST terminal/{attach}/input    {data} types, {cols,rows} resizes (a typing view only)
 // A view cannot be resumed: when the connection drops the host frees it and the phone asks again.
 
+import { friendlyError, isUnreachable } from "./model";
+
 export type TerminalFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export interface TerminalLink {
@@ -190,7 +192,7 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
       const phase = e.kind === "denied" || e.kind === "expired" || e.kind === "unpaired" ? e.kind : e.kind === "gone" || e.kind === "busy" ? "ended" : "error";
       if (phase === "ended") h.state({ phase, reason: e.kind === "gone" ? "closed" : "busy" });
       else h.state({ phase, message: e.message });
-    } else h.state({ phase: "error", message: e instanceof Error ? e.message : String(e) });
+    } else h.state({ phase: "error", message: friendlyError(e) });
   };
 
   return {
@@ -210,7 +212,9 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
         while (!mine.signal.aborted) {
           try { res = await link.open(ask.attachId, mine.signal); waiting = null; break; } catch (e) {
             if (e instanceof TerminalError && e.kind !== "pending") waiting = null;
-            if (!(e instanceof TerminalError) || e.kind !== "pending") throw e;
+            // A phone that loses its connection while the person walks to the computer goes on waiting: the question is still there.
+            const cut = !(e instanceof TerminalError) && !mine.signal.aborted && isUnreachable(e);
+            if (!cut && (!(e instanceof TerminalError) || e.kind !== "pending")) throw e;
             if (Date.now() >= until) throw new TerminalError("expired", "The computer did not answer in time. Ask again.");
             await sleep(pollMs, mine.signal);
           }

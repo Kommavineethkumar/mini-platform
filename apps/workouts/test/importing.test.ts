@@ -57,6 +57,16 @@ describe("files of other apps", () => {
     await run("workouts.setup.set.v1", { weightUnit: "lb", distanceUnit: "mi" });
     expect(await here()).toEqual(["2026-12-05 | Run | Run 3.1 mi in 30 min", "2026-12-04 | Legs | Squat warm-up 135 lb × 5 · 225 lb × 5; Farmers Walk 0.1 mi"]);
   });
+  it("a table made by hand: each cell may say its own unit, and body weight is no weight", async () => {
+    const text = "\ufeffDate;Exercise;Weight;Reps;Distance;Time\r\n1/12/2026;Bench press;60 kg;8;;\r\n1/12/2026;Bench press;135 lbs;5;;\r\n1/12/2026;Push-ups;BW;20;;\r\n13/12/2026;Run;;;3,1 mi;28 min\r\n13/12/2026;Row;heavy;8;;\r\n";
+    expect(await run("workouts.import.preview.v1", { text })).toMatchObject({ adds: 2, asksWeight: false, asksDistance: false, leftOut: 1 });
+    await run("workouts.import.v1", { text });
+    const { workouts } = await run("workouts.recent.v1", {});
+    expect(workouts.map((w) => w.exercises.map((e) => [e.name, e.sets]))).toEqual([
+      [["Run", [{ distance: 3.1, distanceUnit: "mi", seconds: 1680 }]]],
+      [["Bench press", [{ weight: 60, weightUnit: "kg", reps: 8 }, { weight: 135, weightUnit: "lb", reps: 5 }]], ["Push-ups", [{ reps: 20 }]]],
+    ]);
+  });
   it("FitNotes: a day is a workout, also when two exercises take turns", async () => {
     const text = "Date,Exercise,Category,Weight (kgs),Reps,Distance,Distance Unit,Time,Comment\n2026-12-02,Flat Barbell Bench Press,Chest,60.0,5,,,,\n2026-12-02,Lat Pulldown,Back,45.0,10,,,,easy\n2026-12-02,Flat Barbell Bench Press,Chest,60.0,4,,,,\n2026-12-02,Cycling,Cardio,,,20,km,0:45:00,\n";
     expect(await run("workouts.import.preview.v1", { text })).toMatchObject({ from: "FitNotes", adds: 1, asksWeight: false, asksDistance: false });

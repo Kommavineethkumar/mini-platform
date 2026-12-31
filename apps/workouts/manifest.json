@@ -346,7 +346,7 @@
       "id": "workouts.delete.v1",
       "title": "Delete a workout",
       "description": "Use this when someone asks to delete one workout. It can be brought back for a week.",
-      "input": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+      "input": {"type": "object", "properties": {"id": {"type": "string"}, "alsoExercises": {"type": "array", "items": {"type": "string"}, "description": "Only for taking back a workout just added: the ids of exercises that came to the list with it. They go too, unless something uses them by now"}}, "required": ["id"]},
       "output": {
         "type": "object",
         "properties": {

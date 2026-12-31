@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CodeInput, ConnectionPill, Icon, normalizeCode } from "@mini/kit";
 import type { LinkSource } from "../client";
-import { friendlyError, isUnreachable } from "../model";
+import { isUnreachable, pairProblem } from "../model";
 
 /** Mini shows its code as XXXX-XXXX; the host compares the text, so the dash goes back in. */
 export const CODE_LENGTH = 8;
@@ -33,7 +33,7 @@ export function PairEntry({ source, error }: { source: LinkSource; error?: strin
   const submit = async (value: string) => {
     if (pairing.current) return;
     pairing.current = true; setBusy(true); setErr(null); setTyping(false);
-    try { await source.pair(formatCode(value)); setUnreachable(false); } catch (x) { setErr(friendlyError(x)); setUnreachable(isUnreachable(x)); setCode(""); setAttempt((n) => n + 1); } finally { pairing.current = false; setBusy(false); }
+    try { await source.pair(formatCode(value)); setUnreachable(false); } catch (x) { setErr(pairProblem(x)); setUnreachable(isUnreachable(x)); setCode(""); setAttempt((n) => n + 1); } finally { pairing.current = false; setBusy(false); }
   };
   const change = (value: string) => { const next = normalizeCode(value, "alphanumeric", CODE_LENGTH); setCode(next); if (next) setTyping(true); };
   return (

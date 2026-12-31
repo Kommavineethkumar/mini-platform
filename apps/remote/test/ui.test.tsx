@@ -785,7 +785,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(pair.body).toEqual({ code: "K7QX29MF", deviceName: "Mobile Safari" });
     expect(env.history.replaceState).toHaveBeenCalledWith(null, "", "/remote/rs_8f2b");
     expect(loc.hash).toBe("");
-    expect(JSON.parse(store.get("mini.remote.client.rs_8f2b")!)).toEqual({ clientToken: "tok_1", deviceId: "dev_1" });
+    expect(JSON.parse(store.get("mini.remote.client.rs_8f2b")!)).toEqual({ clientToken: "tok_1", deviceId: "dev_1", until: expect.any(Number) });
     expect(m.mini.ready).not.toHaveBeenCalled();
 
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("mobile");

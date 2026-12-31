@@ -9,7 +9,7 @@ import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
-import { fromDecimal, readPrice, toDecimal } from "./money";
+import { fromDecimal, MAX_WHOLE, readPrice, toDecimal } from "./money";
 import type { ThingRow } from "./rows";
 import { fold, LINE_MAX, NAME_MAX, NOTES_MAX, PHOTOS_MAX, PLACE_MAX, returnDay, type Thing, THINGS_MAX, warrantyDay } from "./thing";
 
@@ -109,6 +109,13 @@ export interface ListRead {
 
 /** At most `max` long, and never cut through the middle of a character. */
 const oneLine = (s: string, max: number): string => s.slice(0, 20 * max).replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max).replace(/[\ud800-\udbff]$/, "").trim();
+const MONTHS_MAX = 600;
+/** "2 years", "18 months", "1 yr" as months. A number alone says so only under a name that does: "Warranty (years)". */
+function monthsIn(said: string, header: string): number | undefined {
+  const m = /^(\d{1,3}(?:[.,]5)?)\s*(?:-\s*)?(y|yrs?|years?|m|mos?|months?)?\.?$/i.exec(said.trim()), unit = m?.[2] ?? /years?|months?/i.exec(header)?.[0];
+  const months = m && unit ? Number(m[1]?.replace(",", ".")) * (/^y/i.test(unit) ? 12 : 1) : 0;
+  return Number.isInteger(months) && months >= 1 && months <= MONTHS_MAX ? months : undefined;
+}
 const whole = (s: string, max: number): number | undefined => { const n = Number(s.trim()); return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined; };
 
 /** The things in a table. `today` and `currency` are the person's: a day to come and a price in other money are left empty. */
@@ -121,6 +128,10 @@ export function readList(t: ListTable, at: Places, today: string, currency: stri
   // "Price (USD)" says it for every row that has no currency of its own.
   const otherHead = otherMoney(t.columns.find((c) => c.at === at.price)?.name ?? "", currency, currencyOf(currency).symbol, isCurrency);
 
+  const headOf = (c: Column): string => t.columns.find((x) => x.at === at[c])?.name ?? "", warrantyHead = headOf("warrantyUntil");
+  // Four chairs at 50 each are 200 of what the things cost.
+  const each = !t.own && /^unit(?:price|cost)/.test(columnKey(headOf("price")));
+
   for (const { line, cells } of t.rows) {
     const cell = (c: Column): string => raw(cells, c), fullName = oneLine(cell("name"), 1000);
     if (!fullName) { if (cells.some((c) => c.trim())) out.left.push({ line, text: oneLine(cells.filter((c) => c.trim()).join(", "), 100), why: "It has no name" }); continue; }
@@ -132,18 +143,19 @@ export function readList(t: ListTable, at: Places, today: string, currency: stri
     const bought = day("bought");
     if (bought && bought <= today) given.bought = bought; else if (bought) out.noDay++;
     const fits = (d: string | undefined): d is string => { if (d === undefined) return false; if (!given.bought || d >= given.bought) return true; out.noDay++; return false; };
-    const months = whole(cell("warrantyMonths"), 600), returnDays = whole(cell("returnDays"), 1000);
+    const months = whole(cell("warrantyMonths"), MONTHS_MAX) ?? (t.own ? undefined : monthsIn(cell("warrantyUntil"), warrantyHead)), returnDays = whole(cell("returnDays"), 1000);
     if (months && given.bought) given.warrantyMonths = months; else { const d = day("warrantyUntil"); if (fits(d)) given.warrantyUntil = d; }
     if (returnDays && given.bought) given.returnDays = returnDays; else { const d = day("returnUntil"); if (fits(d)) given.returnUntil = d; }
 
+    const many = whole(cell("quantity"), 1_000_000);
     const price = cell("price"), code = cell("currency").toUpperCase();
     if (price && !/^[^\d]*0*(?:[.,]0*)?$/.test(price)) {
       // Our own list always has a point for the decimals; in other files the amount itself says how it is written.
       const read = (code ? code !== currency : otherHead) ? null : t.own ? fromDecimal(Number(price), currency) : readPrice(price, currency), minor = read === null || typeof read === "number" ? read : "minor" in read ? read.minor : null;
-      if (minor) given.price = toDecimal(minor); else out.noPrice++;
+      const all = minor && each && many ? minor * many : minor;
+      if (all && toDecimal(all) < MAX_WHOLE) given.price = toDecimal(all); else out.noPrice++;
     }
 
-    const many = whole(cell("quantity"), 1_000_000);
     const notes = [fullName.length > NAME_MAX ? fullName : "", cell("notes").replace(/\r\n?/g, "\n"), many && many > 1 ? `How many: ${many}` : ""].filter(Boolean).join("\n").slice(0, NOTES_MAX).trim();
     if (notes) given.notes = notes;
     const lentTo = oneLine(cell("lentTo"), LINE_MAX), since = day("lentSince"), back = day("lentBack"), gone = day("gone");

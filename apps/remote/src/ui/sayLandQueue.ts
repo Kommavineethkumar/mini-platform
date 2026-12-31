@@ -35,6 +35,10 @@ export interface SayLand {
   on: boolean;
   /** The link to the Mac is up now. */
   online: boolean;
+  /** False when this phone's browser keeps nothing (its storage is full or blocked): what waits goes when the page is closed. */
+  keeps: boolean;
+  /** The same, just after `add`. */
+  saved(): boolean;
   digest: SayDigest | null;
   add(c: { line: string; room: string | null; roomName: string; to: LandTo }): QueueItem;
   /** Take a capture back: off the phone if it never left, otherwise ask the Mac. */
@@ -62,6 +66,9 @@ export function useSayLand(d: SayLandDeps): SayLand {
   /** Captures undone while their send was still in flight: the Mac is told to take them back when it answers. */
   const recalled = useRef(new Set<string>());
   const written = useRef(true);
+  const [keeps, setKeeps] = useState(true);
+  /** Captures the Mac was asked for once more, since they were taken back here while it had them after all. */
+  const askedBack = useRef(new Set<string>());
   // Another tab of this phone may have caught, sent or cleared one since: what is stored counts, not what this tab remembers.
   const latest = useCallback((): QueueItem[] => {
     const stored = written.current ? storedQueue(d.sessionId) : null;
@@ -72,7 +79,7 @@ export function useSayLand(d: SayLandDeps): SayLand {
     if (next === qRef.current) return;
     qRef.current = next;
     setQueue(next);
-    if (next !== now) written.current = writeQueue(d.sessionId, next);
+    if (next !== now) { written.current = writeQueue(d.sessionId, next); setKeeps(written.current); }
   }, [d.sessionId, latest]);
   useEffect(() => {
     const heard = (e: StorageEvent) => { if (e.key === queueKey(d.sessionId)) update((q) => q); };
@@ -85,7 +92,15 @@ export function useSayLand(d: SayLandDeps): SayLand {
     if (!d.digest) return;
     const digest = d.digest;
     update((q) => { const next = mergeResults(q, digest, now()); return next.some((x, i) => x !== q[i]) ? next : q; });
-  }, [d.digest, update]);
+    // Taken back here, yet the Mac has it: its answer to an earlier try was lost on the way. It is told, once.
+    if (!d.online) return;
+    for (const x of qRef.current) {
+      const there = digest.results.find((r) => r.id === x.id)?.state;
+      if (x.state !== "undone" || (there !== "landed" && there !== "waiting") || askedBack.current.has(x.id) || recalled.current.has(x.id)) continue;
+      askedBack.current.add(x.id);
+      void d.send({ sayland: 1, kind: "undo", id: x.id }).then((r) => { if (!r.ok) askedBack.current.delete(x.id); }, () => { askedBack.current.delete(x.id); });
+    }
+  }, [d.digest, d.online, update]);
 
   // Send what waits while the link is up and the Mac has the lab on.
   useEffect(() => {
@@ -101,6 +116,7 @@ export function useSayLand(d: SayLandDeps): SayLand {
         sending.current.delete(x.id);
         // Undone while it was on its way: the Mac has it now, so it is told to take it back, and it stays undone here.
         if (recalled.current.delete(x.id)) {
+          if (r.ok) askedBack.current.add(x.id);
           if (r.ok) void d.send({ sayland: 1, kind: "undo", id: x.id }).then((u) => {
             if (!u.ok) d.say?.(u.error?.message ?? "Your computer did not take it back.", "err");
           }, () => { d.say?.("Your computer did not take it back.", "err"); });
@@ -130,7 +146,7 @@ export function useSayLand(d: SayLandDeps): SayLand {
 
   const clear = useCallback((id: string) => update((q) => q.filter((x) => x.id !== id || x.state === "waiting" || x.state === "sent")), [update]);
 
-  return { queue, on: !!d.digest, online: d.online, digest: d.digest, add, undo, clear };
+  return { queue, on: !!d.digest, online: d.online, keeps, saved: () => written.current, digest: d.digest, add, undo, clear };
 }
 
 /** The paired session a phone's queue is kept under ("mini" inside Mini, where the Capture tab is not shown). */

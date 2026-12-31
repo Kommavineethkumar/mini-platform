@@ -155,6 +155,9 @@ export function changedParts(rows: readonly DiffRow[]): Map<number, [number, num
       let head = 0, tail = 0;
       while (head < most && a[head] === b[head]) head++;
       while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+      // Two emoji can share a half (🔴 and 🟢 the first one): the mark takes the whole of each, or both would be drawn broken.
+      if (/[\ud800-\udbff]/.test(a[head - 1] ?? "")) head--;
+      if (tail > 0 && /[\udc00-\udfff]/.test(a[a.length - tail] ?? "")) tail--;
       const shared = a.slice(0, head).trim().length + a.slice(a.length - tail).trim().length;
       if (a === b || shared * 3 < Math.max(a.trim().length, b.trim().length)) continue;
       // Back to the start of a word and on to its end, so a mark never begins inside one.

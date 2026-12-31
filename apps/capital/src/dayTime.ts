@@ -3,7 +3,7 @@
 import type { WorkingDays } from "@mini/kit";
 import type { Row } from "./core";
 import { type Busy, folded } from "./day/around";
-import { clockWord } from "./planTimes";
+import { addDays, clockWord } from "./planTimes";
 
 export const HOUR = 60, DAY = 24 * HOUR;
 /** The hours Mini counts as working hours: 8 AM to 6 PM, as Schedule does. */
@@ -32,11 +32,12 @@ export function takenStarts(hours: readonly Row[], day: string): number[] {
   return dayHours(hours, day).map(h => toMinutes(h.startTime)).filter((m): m is number => m !== null);
 }
 
-/** The hour a new one at `time` would lie on top of, if any; the earliest when it touches two. */
+/** The hour a new one at `time` would lie on top of, if any; the earliest when it touches two. One late the day before goes on past midnight. */
 export function hourAt(hours: readonly Row[], day: string, time: string, except?: string): Row | null {
   const start = toMinutes(time);
   if (start === null) return null;
-  return dayHours(hours, day).find(h => { const t = h.id === except ? null : toMinutes(h.startTime); return t !== null && Math.abs(t - start) < HOUR; }) ?? null;
+  const on = (n: number) => dayHours(hours, n ? addDays(day, n) : day).find(h => { const t = h.id === except ? null : toMinutes(h.startTime); return t !== null && Math.abs(t + n * DAY - start) < HOUR; });
+  return (start < HOUR ? on(-1) : undefined) ?? on(0) ?? (start > DAY - HOUR ? on(1) : undefined) ?? null;
 }
 
 export interface Gap { start: number; end: number }

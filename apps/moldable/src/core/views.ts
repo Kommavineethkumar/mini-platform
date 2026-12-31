@@ -1,9 +1,11 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
 import { cutBoth } from "./cut";
-import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
+import { COLUMNS_FROM, COLUMN_HEADS, columnRows, fieldsOf } from "./columns";
 import { groupsOf } from "./groups";
+import { shownDate } from "./shownDate";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
+import { writtenDays } from "./writtenDays";
 import type { Running } from "./together";
 
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
@@ -119,7 +121,7 @@ export function table(rows: Iterable<unknown>, columns?: string[] | Record<strin
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? plainList(columns).map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
+    : fieldsOf(all.filter(isPlain)).map((c) => [c, (r: any) => r?.[c]]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 
@@ -156,9 +158,13 @@ export function line(items: Iterable<unknown>, value: Fn<number> | Record<string
   };
 }
 
-const DAY = /^\d{4}-\d{2}(?:-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?)?$/;
+// "2025-26" is a financial year, not a month.
+const DAY = /^\d{4}-(?:0[1-9]|1[0-2])(?:-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?)?$/;
 const isWhen = (x: unknown): boolean => (x instanceof Date && !Number.isNaN(x.getTime())) || (typeof x === "string" && DAY.test(x));
-const whenSaid = (x: unknown): string => (x instanceof Date ? x.toISOString().slice(0, 10) : String(x));
+/** The whole moment, by which times are put in order and told apart. */
+const whenKey = (x: unknown): string => (x instanceof Date ? String(x.toISOString()) : String(x));
+/** The day, and the time where there is one, as the table shows it: a day made ahead of London is not the day before. */
+const whenSaid = (x: unknown): string => shownDate(whenKey(x)) ?? whenKey(x);
 /** Fewer points than this are read faster as they are. */
 const LINE_FROM = 3;
 const LINES_MAX = 3;
@@ -170,18 +176,23 @@ export function overTime(value: unknown): Extract<ViewSpec, { kind: "line" }> | 
   if (!Array.isArray(value) || value.length < LINE_FROM || !every(value, isPlain)) return undefined;
   const v = plainList(value as Record<string, unknown>[]);
   const keys = Object.keys(v[0] as object);
-  const when = keys.find((k) => v.every((r) => isWhen(r[k])));
+  let when: string | undefined, key = whenKey;
+  for (const k of keys) {
+    const written = v.every((r) => isWhen(r[k])) ? whenKey : writtenDays(v.map((r) => r[k]));
+    if (written) { when = k; key = written; break; }
+  }
   if (!when) return undefined;
-  const rows = [...v].sort((a, b) => (whenSaid(a[when]) < whenSaid(b[when]) ? -1 : whenSaid(a[when]) > whenSaid(b[when]) ? 1 : 0));
+  const at = when;
+  const rows = [...v].sort((a, b) => (key(a[at]) < key(b[at]) ? -1 : key(a[at]) > key(b[at]) ? 1 : 0));
   // One row a moment: with several (an order each), a line would jump between things that do not follow one another.
-  if (new Set(rows.map((r) => whenSaid(r[when]))).size !== rows.length) return undefined;
-  const size = (k: string) => Math.max(...rows.map((r) => Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)));
+  if (new Set(rows.map((r) => key(r[at]))).size !== rows.length) return undefined;
+  const size = (k: string) => rows.reduce((most, r) => Math.max(most, Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)), 0);
   const numbers = keys.filter((k) => k !== when && !/(?:^|[_-])id$|Id$/.test(k) && rows.every((r) => r[k] == null || typeof r[k] === "number") && rows.some((r) => typeof r[k] === "number"));
   const first = numbers[0];
   if (!first) return undefined;
   const top = size(first);
   const fit = numbers.filter((k) => k === first || (size(k) <= top * 10 && size(k) * 10 >= top)).slice(0, LINES_MAX);
-  return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[when])) as Extract<ViewSpec, { kind: "line" }>;
+  return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[at])) as Extract<ViewSpec, { kind: "line" }>;
 }
 const wordsOnly = (v: unknown): v is string[] => Array.isArray(v) && every(v, (x) => typeof x === "string");
 /** A plain list of numbers. */
@@ -300,7 +311,7 @@ function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
     builtin("line", "Line", -10.5, (v) => numbersOnly(v) || overTime(v) !== undefined, (v) => overTime(v) ?? line(v as number[])),
     builtin("spread", "Spread", -10.6, (v) => numbersOnly(v) && v.length >= SPREAD_FROM && new Set(v).size > 1, (v) => ({ kind: "bars", items: spreadOf(plainList(v as number[])) })),
     builtin("counts", "Counts", -10.7, (v) => wordsOnly(v) && countsOf(v) !== null, (v) => ({ kind: "bars", items: countsOf(plainList(v as string[])) ?? [] })),
-    builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows(plainList(v as unknown[]).filter(isPlain), { isWhen, whenSaid, said: str }) })),
+    builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows(plainList(v as unknown[]).filter(isPlain), { isWhen, whenKey, whenSaid, said: str }) })),
     builtin("groups", "Groups", -10.9, (v) => arrayOfObjects(v) && groupsOf(plainList(v as unknown[]).filter(isPlain), isWhen) !== null, (v) => {
       const g = groupsOf(plainList(v as unknown[]).filter(isPlain), isWhen);
       return { kind: "table", columns: g?.columns ?? [], groupBy: "Grouped by", rows: g?.rows ?? [] };

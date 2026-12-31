@@ -20,7 +20,7 @@ function rounds(day: string): { day: string; text: string }[] {
 /** The day that the way begins: the one before, when it comes round; else the one chosen, or when it was added. */
 export function startOf(r: Row, today: string): string {
   // Counted from its own day: the time before 28 February may have been the 29th, and before 30 April the 31st.
-  if (r.yearly) return dayInYear(r.date, parts(r.day)[0] - 1);
+  if (r.yearly) { const before = dayInYear(r.date, parts(r.day)[0] - 1); return before <= today ? before : madeOn(r, today); }
   if (r.every && r.day !== r.date) { const [y1, m1] = parts(r.date), [y2, m2] = parts(r.day); return r.every === "week" ? addDays(r.day, -7) : addMonths(r.date, (y2 - y1) * 12 + (m2 - m1) - 1); }
   return r.start ?? madeOn(r, today);
 }

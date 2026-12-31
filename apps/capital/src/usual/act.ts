@@ -46,6 +46,30 @@ interface Batch { id: string; made: [UsualList, string, unknown][]; changed: [Us
 interface Steps { make?: [UsualList, Row][]; change?: [UsualList, Row, Row][]; drop?: [UsualList, Row][] }
 
 export function usualActions(desk: Desk) {
+  /** Takes back what a change did, but for what changed since, and then forgets the note of it. */
+  async function takeBack(c: WorkerCtx, batch: Batch, ws: unknown): Promise<{ back: number; kept: number }> {
+    let back = 0, kept = 0;
+    for (const [l, rowId, at] of batch.made) {
+      const row = await desk.get(c, l, rowId, ws);
+      if (!row) continue;
+      if (!asExpected(at, row)) { if (l === "hours") kept++; continue; }
+      await desk.drop(c, l, rowId, ws);
+      back++;
+    }
+    for (const [l, was, at] of batch.changed) {
+      const row = await desk.get(c, l, was.id, ws);
+      if (!row || !asExpected(at, row)) { if (row && l === "hours") kept++; continue; }
+      await desk.set(c, l, putBack(was, desk.stamp(row.updatedAt)), ws);
+      back++;
+    }
+    for (const [l, was] of batch.dropped) {
+      if (await desk.get(c, l, was.id, ws)) continue;
+      await desk.set(c, l, putBack(was, desk.stamp(was.updatedAt)), ws);
+      back++;
+    }
+    await desk.forget(c, BATCH + batch.id, ws);
+    return { back, kept };
+  }
   /** Notes what is about to change, then changes it, and answers with the way back. */
   async function apply(c: WorkerCtx, i: Input, title: string, { make = [], change = [], drop = [] }: Steps) {
     const ws = i.expectedWorkspace;
@@ -54,9 +78,16 @@ export function usualActions(desk: Desk) {
     const id = `${Date.now().toString(36).padStart(10, "0")}-${desk.newId().slice(-8)}`;
     const batch: Batch = { id, made: make.map(([l, r]) => [l, r.id, r.updatedAt]), changed: change.map(([l, was, next]) => [l, was, next.updatedAt]), dropped: drop };
     await desk.write(c, BATCH + id, batch, ws);
-    for (const [l, r] of drop) await desk.drop(c, l, r.id, ws);
-    for (const [l, , next] of change) await desk.set(c, l, next, ws);
-    for (const [l, r] of make) await desk.set(c, l, r, ws);
+    try {
+      // What goes, goes last: nothing is taken away for a change that then cannot be kept.
+      for (const [l, , next] of change) await desk.set(c, l, next, ws);
+      for (const [l, r] of make) await desk.set(c, l, r, ws);
+      for (const [l, r] of drop) await desk.drop(c, l, r.id, ws);
+    } catch (e) {
+      // All of it or none: the part that was done has no Undo on the page, so it is taken back here.
+      await takeBack(c, batch, ws).catch(() => {});
+      throw e;
+    }
     try {
       const keys = ((await c.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: BATCH }))?.keys ?? []).sort();
       for (const k of keys.slice(0, -KEPT_BATCHES)) await desk.forget(c, k, ws);
@@ -349,26 +380,7 @@ export function usualActions(desk: Desk) {
       const ws = i.expectedWorkspace, id = typeof i.id === "string" && /^[A-Za-z0-9-]{1,80}$/.test(i.id) ? i.id : "";
       const batch = (id ? await desk.read(c, BATCH + id, ws) : null) as Batch | null;
       if (!batch || !Array.isArray(batch.made) || !Array.isArray(batch.changed) || !Array.isArray(batch.dropped)) return { restored: false, back: 0, kept: 0, message: "That can no longer be taken back." };
-      let back = 0, kept = 0;
-      for (const [l, rowId, at] of batch.made) {
-        const row = await desk.get(c, l, rowId, ws);
-        if (!row) continue;
-        if (!asExpected(at, row)) { if (l === "hours") kept++; continue; }
-        await desk.drop(c, l, rowId, ws);
-        back++;
-      }
-      for (const [l, was, at] of batch.changed) {
-        const row = await desk.get(c, l, was.id, ws);
-        if (!row || !asExpected(at, row)) { if (row && l === "hours") kept++; continue; }
-        await desk.set(c, l, putBack(was, desk.stamp(row.updatedAt)), ws);
-        back++;
-      }
-      for (const [l, was] of batch.dropped) {
-        if (await desk.get(c, l, was.id, ws)) continue;
-        await desk.set(c, l, putBack(was, desk.stamp(was.updatedAt)), ws);
-        back++;
-      }
-      await desk.forget(c, BATCH + id, ws);
+      const { back, kept } = await takeBack(c, batch, ws);
       const stay = kept ? ` ${kept === 1 ? "One hour changed since, so it stays as it is." : `${kept} hours changed since, so they stay as they are.`}` : "";
       return { restored: back > 0, back, kept, message: `${back ? "Put back as it was." : "Nothing was put back."}${stay}` };
     },

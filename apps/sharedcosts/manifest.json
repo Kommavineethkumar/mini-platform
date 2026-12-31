@@ -1224,7 +1224,8 @@
        "all",
        "this-month",
        "last-month",
-       "this-year"
+       "this-year",
+       "last-year"
       ],
       "description": "Which time. Without it, or from and to: all of it."
      },
@@ -1808,7 +1809,8 @@
        "all",
        "this-month",
        "last-month",
-       "this-year"
+       "this-year",
+       "last-year"
       ],
       "description": "With totals: which time. Without it, or from and to: all of it."
      },

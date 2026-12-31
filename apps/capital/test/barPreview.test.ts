@@ -73,9 +73,11 @@ describe("Capital's dry runs", () => {
     expect(dry("backlog.update", { id: "b1", title: "Draft pricing page" })?.label).toBe("The backlog item would stay as it is");
     const q = dry("task.queue", { title: "File taxes" });
     expect(q?.label).toBe("Would add a task to the Agent queue, without handing it to the Agent");
-    if (q) expect(dryUndo(q.run)).toBe("Undo in the bar can't take this back: Capital keeps no way back for agent tasks.");
+    if (q) expect(dryUndo(q.run)).toBe("Undo in the bar can't take this back: Capital keeps no way back for a new agent task.");
     expect(dry("task.update", { id: "t1", status: "running" })?.label).toBe("Would mark the agent task running; the Agent is not told");
     expect(dry("task.update", { id: "t1", status: "done" })?.run.kind).toBe("refused");
+    expect(dry("task.update", { id: "t1" })?.run.kind).toBe("refused");
+    expect(dry("task.update", { id: "t1", instructions: "" })?.label).toBe("Would change what the agent task says; the Agent is not told");
   });
 
   it("draws nothing for reads, widgets, the backup, Share to Board or putting a record back", () => {

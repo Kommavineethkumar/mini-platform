@@ -1618,8 +1618,8 @@
     },
     {
       "id": "capital.task.update.v1",
-      "title": "Change where a saved Agent task stands",
-      "description": "Sets where one task in Capital's Agent queue stands, with a line about it. It only changes the record: it does not start, stop or tell the Agent. Use this when the person says a saved task is done or no longer needed.",
+      "title": "Change a saved Agent task",
+      "description": "Changes one task in Capital's Agent queue: where it stands, its title or its instructions. What you leave out stays as it is. It only changes the record: it does not start, stop or tell the Agent. Use this when the person corrects a saved task, or says it is done or no longer needed.",
       "input": {
         "type": "object",
         "properties": {
@@ -1639,9 +1639,21 @@
               "needs_input"
             ]
           },
+          "title": {
+            "type": "string",
+            "description": "The new words for what the task is."
+          },
+          "instructions": {
+            "type": "string",
+            "description": "The new instructions, in full. Empty text takes them away."
+          },
           "statusMessage": {
             "type": "string",
             "description": "A line about it, such as what came out or what is missing."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the updatedAt the task must still have, or the action is refused."
           },
           "expectedWorkspace": {
             "type": "string",
@@ -1649,8 +1661,7 @@
           }
         },
         "required": [
-          "id",
-          "status"
+          "id"
         ]
       },
       "output": {
@@ -1685,6 +1696,24 @@
             "required": [
               "id"
             ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -1693,7 +1722,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Sets the agent task {id} to {status} in Capital; the Agent is not told"
+        "template": "Changes only the fields you give on the agent task {id} in Capital; the Agent is not told"
       },
       "sideEffect": "local",
       "handler": "worker"

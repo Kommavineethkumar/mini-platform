@@ -24,7 +24,7 @@ export interface SessionKv {
 export interface OpenSession { paths: string[]; active: string | null; /** 1-based cursor of the active file. */ line?: number; column?: number }
 
 export const SESSION_PREFIX = "mini.editor.open.v1:";
-/** More tabs than this are not remembered (the oldest are dropped): reopening reads each file. */
+/** More tabs than this are not remembered (the oldest are dropped, never the one in front): reopening reads each file. */
 export const MAX_SESSION_TABS = 30;
 /** A write waits this long for further changes, so a cursor move per keystroke is one host call, not many. */
 export const SESSION_WRITE_DELAY_MS = 500;
@@ -38,7 +38,9 @@ const whole = (n: unknown): number | undefined => (typeof n === "number" && Numb
 
 /** What to keep for these tabs, or null when nothing worth remembering is open. */
 export function toSession(paths: string[], active: string | null, cursor?: { line: number; column: number }): OpenSession | null {
-  const kept = [...new Set(paths.filter(isFilePath))].slice(-MAX_SESSION_TABS);
+  const files = [...new Set(paths.filter(isFilePath))], last = files.slice(-MAX_SESSION_TABS);
+  // The file in front is the one the person is in: it stays, wherever its tab stands in the row, and the oldest of the others goes for it.
+  const kept = active && files.includes(active) && !last.includes(active) ? [active, ...last.slice(1)] : last;
   if (!kept.length) return null;
   const front = active && kept.includes(active) ? active : null;
   return front && cursor ? { paths: kept, active: front, line: whole(cursor.line), column: whole(cursor.column) } : { paths: kept, active: front };

@@ -38,6 +38,13 @@ describe("days", () => {
     expect(nextYearly("2024-02-29", TODAY)).toBe("2027-02-28");
     expect(nextYearly("2024-02-29", "2027-03-01")).toBe("2028-02-29");
   });
+  it("does not bring a yearly date round before it was there for the first time", () => {
+    expect(nextYearly("2028-06-06", TODAY)).toBe("2028-06-06"); expect(nextYearly("2028-06-06", "2028-06-07")).toBe("2029-06-06");
+    expect(row({ name: "Wedding", text: "Wedding 6 June 2028 every year" } as Fields)).toMatchObject({ day: "2028-06-06", when: "Tuesday 6 June 2028 · every year" });
+    // 29 February without a year is no first time: it is the 28th in a year that has none.
+    expect(readLine("Mum's birthday 29 Feb", TODAY)).toMatchObject({ date: "2024-02-29", yearly: true });
+    expect(nextYearly("2028-02-29", TODAY)).toBe("2027-02-28");
+  });
   it("writes days and times in words", () => {
     expect(dateText("2027-03-14", TODAY)).toBe("Sunday 14 March 2027");
     expect(dateText("2026-12-31", TODAY)).toBe("Thursday 31 December");
@@ -69,6 +76,18 @@ describe("a line in plain words", () => {
     expect(read("Exam 31 February 2027")).toMatchObject({ date: "" });
     expect(read("Exam 3/4/2027")).toEqual({ name: "Exam 3/4/2027", date: "" });
     expect(read("  ")).toBeNull();
+  });
+  it("reads a year of two figures, and never takes the end of a date for another one", () => {
+    const at = (line: string) => { const r = read(line); return [r?.name, r?.date]; };
+    expect(["Exam 14/3/27", "Dad's birthday 14/3/58", "Exam 14.3.27", "Exam 3/4/27"].map(at)).toEqual([["Exam", "2027-03-14"], ["Dad's birthday", "1958-03-14"], ["Exam", "2027-03-14"], ["Exam 3/4/27", ""]]);
+    expect(["Exam 3.4.", "Exam am 14. 3. 9:30", "Version 14.3 party 5 May"].map((l) => at(l)[1])).toEqual(["2027-04-03", "2027-03-14", "2027-05-05"]);
+    // A heading or a number of a version is no day.
+    expect(["1.2. Prices and dates", "Release of 1.2. tomorrow", "Read 3.2. by Friday", "Chapter 2.2.30"].map((l) => at(l)[1])).toEqual(["", "2026-12-25", "2026-12-25", ""]);
+  });
+  it("reads Christmas and New Year with a year, and an hour written 17h or 17.30", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-31"); return [r?.name, r?.date, r?.time]; };
+    expect(["Christmas 2027", "New Year 2028", "NYE", "New Year's Eve party 11 pm"].map(at)).toEqual([["Christmas 2027", "2027-12-25", undefined], ["New Year 2028", "2028-01-01", undefined], ["NYE", "2026-12-31", undefined], ["New Year's Eve party", "2026-12-31", "23:00"]]);
+    expect(["Exam 14 March at 17h", "Exam 14 March at 17.30", "Exam 14 March at 9h15", "Exam in 3 days time", "12h race 5 May"].map(at)).toEqual([["Exam", "2027-03-14", "17:00"], ["Exam", "2027-03-14", "17:30"], ["Exam", "2027-03-14", "09:15"], ["Exam", "2027-01-03", undefined], ["12h race", "2027-05-05", undefined]]);
   });
   it("does not take a name apart", () => {
     expect(read("Marathon in Monaco 9 May 2027")?.name).toBe("Marathon in Monaco");

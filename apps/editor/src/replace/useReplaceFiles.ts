@@ -7,6 +7,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx } from "../files";
+import { keepLineEndings } from "../grid/eol";
 import { useLabSwitch } from "../labSwitch";
 import { applyEdits, endLine, type Match, type Outcome, plainBreaks, swapOf } from "./model";
 
@@ -178,8 +179,9 @@ export function makeReplaceHost(ed: () => EditorParts): ReplaceHost {
     },
     async undo() {
       if (state.busy || !kept.length || keptSeq !== ed().seq.current) return;
+      // One that was only changed in its tab was kept without its line endings: saved since, it goes back with the ones on disk.
       const items = kept, before = new Map(items.map((k) => [k.path, k]));
-      const r = await all(true, items, (k) => k.n, (k, seq) => one(k.path, k.n, k.after, (text) => (text === k.after ? k.before : plainBreaks(k.before)), seq));
+      const r = await all(true, items, (k) => k.n, (k, seq) => one(k.path, k.n, k.after, (text) => (text === k.after ? k.before : keepLineEndings(text, plainBreaks(k.before), false)), seq));
       // What could not be put back yet can be tried again; what was changed since is the person's now.
       kept = r.files.flatMap((f) => { const k = before.get(f.path); return k && (f.state === "failed" || f.state === "untouched") ? [k] : []; });
       tell({ busy: null, end: { line: endLine(r.files, { undo: true, stopped: r.stopped }), files: r.files, undo: true, canUndo: kept.length > 0 } });

@@ -2,7 +2,7 @@
 // Everything found is shown before it is kept, so this guesses only where a wrong guess is rarer than a right one, and leaves the rest
 // in the title: "Letters from Iwo Jima", "Murder on the Orient Express", "Stand by Me", "The Truman Show", "Wonder Woman 1984". Pure.
 import { titleInLink } from "./link";
-import { isDay, readDay } from "./days";
+import { addDays, isDay, readDay } from "./days";
 import { fold, type Kind, type Length } from "./title";
 
 export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; out?: string; until?: string; lists?: string[]; season?: number; episode?: number; notes?: string }
@@ -92,15 +92,24 @@ function readPiece(piece: string, sure: boolean, known: Known): Facts | null {
   if (m?.[1] && count(m[1]) <= 5 && (sure || /^\p{Lu}\S*(?: \p{Lu}\S*)+$/u.test(m[1]))) return { by: m[1] };
   return null;
 }
-/** "14 Mar 2027", "2027-03-14", and "14 Mar" as the next one there is. */
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** "today", "tomorrow", "Friday" as the next one after today, "in 3 weeks". */
+function nearDay(s: string, today: string): string | undefined {
+  const word = s.trim().toLowerCase(), m = /^in (\d{1,3}|an?) (day|week)s?$/.exec(word), wanted = WEEKDAYS.indexOf(word.replace(/^this /, ""));
+  if (m) return addDays(today, (Number(m[1]) || 1) * (m[2] === "week" ? 7 : 1));
+  if (wanted >= 0) return addDays(today, ((wanted - new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
+  return word === "today" ? today : word === "tomorrow" ? addDays(today, 1) : undefined;
+}
+/** "14 Mar 2027", "2027-03-14", "tomorrow", and "14 Mar" as the next one there is. */
 function outDay(s: string, known: Known): string | undefined {
+  const near = known.today && nearDay(s, known.today);
+  if (near) return near;
   const whole = readDay(s);
   if (isDay(whole)) return whole;
   if (whole || /\d{4}/.test(s)) return undefined;
-  const now = readDay(`${s} ${known.thisYear}`);
-  if (!isDay(now)) return undefined;
-  const next = readDay(`${s} ${known.thisYear + 1}`);
-  return known.today && now < known.today && isDay(next) ? next : now;
+  // 29 February comes round after eight years at the latest.
+  const days = Array.from({ length: 9 }, (_, i) => readDay(`${s} ${known.thisYear + i}`)).filter(isDay);
+  return days.find((d) => !known.today || d >= known.today) ?? days[0];
 }
 const person = (s: string, known: Known): string => usual(s, known.from) ?? capital(s);
 

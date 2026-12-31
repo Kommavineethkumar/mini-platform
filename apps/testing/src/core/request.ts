@@ -38,8 +38,9 @@ export function build(r: Req, look: Lookup): Built {
   const no = (problem?: string): Built => ({ ok: false, missing, lost, ...(problem ? { problem } : {}) });
   let sign = r.signIn, raw = r.url.trim();
   if (!raw) return no("Type an address first.");
-  // A value goes in as it is up to the query, where it is one pair's value and is encoded.
-  raw = fill(raw, look, missing, (v, at) => (/[?]/.test(raw.slice(0, at)) ? encodeURIComponent(v) : v));
+  // A value goes in as it is up to the query, where it is one pair's value and is encoded. A # in one ("C#") would end the address
+  // there and take the rest with it; only a value that begins the address may be a whole one, with a place on the page after it.
+  raw = fill(raw, look, missing, (v, at) => (/[?]/.test(raw.slice(0, at)) ? encodeURIComponent(v) : at === 0 ? v : v.replace(/#/g, "%23")));
   const taken = takeSignIn(raw);
   if (taken) { raw = taken.url; if (sign.as === "none") sign = { as: "basic", name: "", user: taken.user, secret: taken.secret }; }
   const url = tidyUrl(withScheme(raw));
