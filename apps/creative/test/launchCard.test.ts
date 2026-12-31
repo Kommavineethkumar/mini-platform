@@ -52,6 +52,13 @@ describe("credits", () => {
   it("ignores votes and reactions on cards that are gone", () => {
     expect(creditsOf([card("c1", "x", asha, 1), vote("gone", cy, 2)], null).map((c) => c.id)).toEqual(["a"]);
   });
+  it("gives nobody away beside a card with no name: only who took part, by name", () => {
+    const unsigned: Entry<Item> = { id: "x", value: { t: "card", text: "We are too slow", lane: "ideas", anon: true, at: 9 } };
+    expect(creditsOf([...entries, unsigned], "c2", ben)).toEqual([
+      { id: "b", name: "Ben", role: "Hosted" },
+      { id: "a", name: "Asha", role: "Took part" }, { id: "c", name: "Cy", role: "Took part" }, { id: "d", name: "Dee", role: "Took part" },
+    ]);
+  });
   it("says who made it in one short line", () => {
     expect(withLine([])).toBe("");
     expect(withLine([asha])).toBe("With Asha");

@@ -4403,10 +4403,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       },
     };
   };
+  // The day the session was held, however long after it is sent on: the day it was planned for, else the day it was last started, else
+  // the day of its first card.
+  const heldDay = () => {
+    const first = readBoard().lanes.reduce((at, l) => l.cards.reduce((x, c) => Math.min(x, c.card.at), at), Number.POSITIVE_INFINITY);
+    return recapDay(opening.starts ?? live?.snapshot()?.state?.startedAt ?? (Number.isFinite(first) ? first : Date.now()));
+  };
   // The summary, as Copy summary and Save as file give it.
   const summaryText = () => {
     const read = readBoard();
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now()), { ...recapSays(true), next: nextLine(plans.followUps) }, veiled);
+    return recapText(opening.title, kind, veiled ? veil(read) : read, heldDay(), { ...recapSays(true), next: nextLine(plans.followUps) }, veiled);
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   // Action items (Labs) add theirs after the awards: what, who, by when, and whether each is in Tasks.
@@ -4517,7 +4523,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }
   };
   const extras = () => (awardsNow.current ? awardsText(awardsNow.current) : "") + themesText(themesNow.current, veiled);
-  const sendRecap = () => sendNext(recapShare(sessionBack(), readBoard(), veiled, recapDay(opening.starts ?? Date.now()), recapSays(false)), true, { what: "sent" });
+  const sendRecap = () => sendNext(recapShare(sessionBack(), readBoard(), veiled, heldDay(), recapSays(false)), true, { what: "sent" });
   const sendToAgentNow = async (req: ReturnType<typeof sessionAskAgent> | null) => {
     if (!req || !room || !canCopy()) return false;
     const epoch = addEpoch.current;
@@ -4531,7 +4537,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }
     return false;
   };
-  const askAgentSession = () => sendToAgentNow(sessionAskAgent(sessionBack(), readBoard(), veiled, recapDay(opening.starts ?? Date.now()), recapSays(false)));
+  const askAgentSession = () => sendToAgentNow(sessionAskAgent(sessionBack(), readBoard(), veiled, heldDay(), recapSays(false)));
   const sendTasks = (picked: readonly NextCard[]) => sendNext(tasksShare(sessionBack(), picked), true, { what: "tasks", n: picked.length });
   // Not a "Send to…": an app the person always uses for events is used without asking.
   const planFollowUp = async () => {
@@ -4575,7 +4581,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // so there. What Copy summary leaves out (hidden votes, their awards) is left out here too.
   const makeNote = () => sendFromSession("notes", () => {
     const read = readBoard();
-    return toNotes(sessionBack(), outlineText(kind, veiled ? veil(read) : read, veiled, recapDay(opening.starts ?? Date.now()), { ...recapSays(false), next: nextLine(plans.followUps) }));
+    return toNotes(sessionBack(), outlineText(kind, veiled ? veil(read) : read, veiled, heldDay(), { ...recapSays(false), next: nextLine(plans.followUps) }));
   });
   // One card as a note, from its details: its words are the title, and its notes and checklist what is in it.
   const noteOf = (c: CardView) => sendFromSession("notes", () => toNotes({ session: opening.session, title: c.card.text }, copiedText(c.card.text.trim(), detailWords(c.id))));
@@ -4921,13 +4927,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [wrapUpOn, setWrapUpOn] = useState(() => { try { return wrapUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setWrapUpOn(wrapUpLab(s))); } catch { return undefined; } }, []);
   const [wrapOpen, setWrapOpen] = useState(false);
-  const endedBefore = useRef(ended);
+  // A session that was over before this person came opens as its board. A writing round or tables that were on at the end finish
+  // first (below), so what it tells is the whole session.
+  const ranHere = useRef(false);
   useEffect(() => {
-    const was = endedBefore.current;
-    endedBefore.current = ended;
-    if (!wrapUpOn || was || !ended || board.cards === 0 || writing() || !firstWrapUp(opening.session)) return;
+    if (running) { ranHere.current = true; return; }
+    if (!ended || !ranHere.current || roundLive || bo.live) return;
+    ranHere.current = false;
+    if (!wrapUpOn || board.cards === 0 || writing() || !firstWrapUp(opening.session)) return;
     setWrapOpen(true);
-  }, [ended, wrapUpOn, board.cards, opening.session]);
+  }, [running, ended, roundLive, bo.live, wrapUpOn, board.cards, opening.session]);
   useEffect(() => { if (!wrapUpOn || !ended) setWrapOpen(false); }, [wrapUpOn, ended]);
   const seenRead = useRef(false);
   const [caught, setCaught] = useState<CatchUp | null>(null);
@@ -5331,11 +5340,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Make a report… (ReportDialog.tsx): the board as Copy summary reads it, with the same words beside it, drawn again as it changes.
   const reportSource = (): ReportSource => {
     const read = readBoard(), lanes = read.lanes.map((l) => l.lane), says = live?.snapshot()?.state;
-    const first = read.lanes.reduce((at, l) => l.cards.reduce((x, c) => Math.min(x, c.card.at), at), Number.POSITIVE_INFINITY);
     const start = says?.startedAt, end = says?.endedAt;
     return {
       title: opening.title, kind, board: veiled ? veil(read) : read, veiled, entries,
-      day: recapDay(opening.starts ?? start ?? (Number.isFinite(first) ? first : Date.now())), ...(start && end ? { ran: end - start } : {}), host: says?.host ?? null,
+      day: heldDay(), ...(start && end ? { ran: end - start } : {}), host: says?.host ?? null,
       namesOff, faceDown: down.length, open: stillOpen, answers: answerLines(answers.q.answers), tasks: outcomes, details: cardDetails, sizes: cardSizes,
       actions: actionsNow.current, timeline: timelineNow.current, sealed: agreementNow.current.sealed, weighed: decideOn, themes: themesNow.current,
       parked: ticketsNow.current.map((t) => ({ id: t.id, card: t.card, lane: laneTitle(lanes, t.card.lane) })),
@@ -5358,6 +5366,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(endingOnce(r.update(ROUND_ID, next), next, () => roundOf(r.entries()))).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
+  // The end of the session is the end of its writing round and its tables too: whoever ended it finishes them, so the recap that opens
+  // for everyone has every card, and not only the ones each person could see until then.
+  const ranLive = useRef<LiveSession | null>(null);
+  useEffect(() => {
+    const s = ready && live ? live.snapshot() : undefined, before = ranLive.current;
+    ranLive.current = s?.phase === "live" ? live : null;
+    if (!s || !live || before !== live || s.phase !== "ended" || s.state?.host.id !== s.me.id) return;
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || r.readOnly) return;
+    if (roundLive && round) setRound(finished(round, self, roomNow()));
+    if (bo.live && bo.b) writeBreakout(BREAKOUT_ID, bringTablesBack(bo.b, self, roomNow()), BREAKOUT_FAILED);
+  }, [running, ended, ready, live]);
   const setPlan = useCallback((next: Plan) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
