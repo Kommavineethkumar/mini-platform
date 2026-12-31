@@ -149,6 +149,7 @@ fn whether_it_may_go_is_decided_at_its_time_and_its_writer_is_told_why_not() {
     // It is not tried again by itself; with its place back and a new time it goes.
     assert_eq!(r.round(2 * HOUR), Done::default());
     r.p.ok(r.p.post(&format!("/workspaces/{}/members", r.c.w.eng), &r.c.w.op, json!({"userId": r.vik_id, "role": "member"})));
+    r.p.ok(r.p.post(&format!("{}/{}/members", r.all, r.id), &r.c.rahul, json!({"add": [format!("user:{}", r.vik_id)]})));
     r.p.ok(r.p.patch(&format!("{}/later/{id}", r.all), &r.vik, json!({"sendAt": now() + HOUR})));
     assert!(r.inbox(&r.vik, "unsent").is_empty());
     assert_eq!(r.round(HOUR + 1_000).sent, 1);
