@@ -98,6 +98,14 @@ export function planImport(given: FileRead | readonly FileRead[], kept: readonly
   return plan;
 }
 
+/** Of the entries that one step of an import would add, those that are new over all of it (`fresh`): one that the person moved to another
+ *  month looks new to a step that does not see that month. */
+export function newOnes<T extends Pick<Entry, "date" | "amount" | "back" | "what">>(step: readonly T[], fresh: readonly T[], cash: Cash): T[] {
+  const left = new Map<string, number>();
+  for (const e of fresh) { const mark = markOf(e, cash); left.set(mark, (left.get(mark) ?? 0) + 1); }
+  return step.filter((e) => { const mark = markOf(e, cash), n = left.get(mark) ?? 0; left.set(mark, n - 1); return n > 0; });
+}
+
 export const monthsOf = (rows: readonly { date: string }[]): string[] => [...new Set(rows.map((r) => monthOf(r.date)))].sort();
 
 // ------------------------------------------------------------------ in words

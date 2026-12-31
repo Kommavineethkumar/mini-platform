@@ -11,7 +11,7 @@ import { addMonths, dayInWords, dayOf, isDay, isMonth, monthName, monthOf, month
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { amountOf, needId, newId, textOf } from "./fields";
 import { sameWords } from "./guess";
-import { markOf, planImport } from "./importPlan";
+import { markOf, newOnes, planImport } from "./importPlan";
 import { TRASH_MS } from "./limits";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import type { Say } from "./month";
@@ -246,9 +246,8 @@ export async function importIncome(ctx: WorkerCtx, files: readonly FileRead[], f
   for (let i = 0; i < months.length; i += STEP_MONTHS) {
     const some = months.slice(i, i + STEP_MONTHS);
     done(await changeIncome(ctx, some, (w) => {
-      const { cash } = w.book, left = new Map<string, number>(), plan = planIncome(files.map((f) => ({ ...f, came: f.came.filter((r) => some.includes(monthOf(r.date))) })), [...w.months.values()].flat(), w.book);
-      for (const e of fresh) { const mark = markOf(e, cash); left.set(mark, (left.get(mark) ?? 0) + 1); }
-      const news = plan.entries.filter((e) => { const mark = markOf(e, cash), n = left.get(mark) ?? 0; left.set(mark, n - 1); return n > 0; });
+      const plan = planIncome(files.map((f) => ({ ...f, came: f.came.filter((r) => some.includes(monthOf(r.date))) })), [...w.months.values()].flat(), w.book);
+      const news = newOnes(plan.entries, fresh, w.book.cash);
       news.forEach((e, n) => { w.put({ ...e, what: oneLine(e.what, WHAT_MAX), id: newId("n"), at: at + n / 1000, from: id }); });
       return news.length;
     }));

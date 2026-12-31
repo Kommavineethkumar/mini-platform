@@ -588,6 +588,14 @@ describe("spending.linked.items.v1", () => {
   it("refuses another app", async () => { await expect(ask({ query: "shoes" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
 
+it("does not add an entry again that the person moved to a month far away, also from a file of thirty years", async () => {
+  const text = `Date,Description,Amount\n${Array.from({ length: 360 }, (_x, i) => `${1997 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}-05,Shop ${i},${i + 1}`).join("\n")}\n`;
+  await run("spending.import.v1", { text, name: "a.csv" });
+  const [e] = (await run("spending.month.v1", { month: "1997-02" })).entries;
+  await run("spending.update.v1", { id: e?.id ?? "", date: "2026-12-01" });
+  expect((await run("spending.import.preview.v1", { text })).adds).toBe(0);
+  expect(await run("spending.import.v1", { text, name: "a.csv" })).toMatchObject({ added: 0, alreadyHere: 360 });
+});
 describe("putting several entries in another category", () => {
   const cats = async (month?: string): Promise<string[]> => (await run("spending.month.v1", month ? { month } : {})).entries.map((e) => `${e.what}: ${e.category}`).sort();
   it("moves them across months in one go, counts only what changed, and is taken back by its undo", async () => {

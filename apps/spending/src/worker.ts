@@ -18,7 +18,7 @@ import { type BudgetsOut, budgets, carriedFor, crossed } from "./budgetsOut";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { amountOf, categoryOf, needId, newId, textOf } from "./fields";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
-import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
+import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, newOnes, planImport } from "./importPlan";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { matcher } from "./month";
 import { overview, type OverviewOut } from "./overview";
@@ -603,13 +603,13 @@ export default defineWorker<Actions>({
       const before = { added, months: touched, made: [...made] };
       // Planned again on what is there at the moment of writing, so an entry added meanwhile is not doubled.
       const done = await change(ctx, part, (d) => {
-        const plan = planImport(some, [...d.months.values()].flat(), d.book, words, allow);
+        const plan = planImport(some, [...d.months.values()].flat(), d.book, words, allow), news = newOnes(plan.entries, whole.entries, d.book.cash);
         if (plan.newCategories.length) d.book = { ...d.book, categories: withNew(d.book.categories, plan.newCategories) };
         // The rows' order in the file is kept inside a day.
-        plan.entries.forEach((e, i) => { d.put({ ...e, id: newId("e"), at: at + i / 1000, from: id }); });
-        const total = before.added + plan.entries.length, fresh = [...before.made, ...plan.newCategories.map((c) => ({ id: c.id, name: c.name }))];
-        if (total) d.imported({ id, name, at, count: total, months: [...new Set([...before.months, ...monthsOf(plan.entries)])], ...(fresh.length ? { made: fresh } : {}) });
-        return { added: plan.entries.length, known: plan.known, months: monthsOf(plan.entries), made: fresh };
+        news.forEach((e, i) => { d.put({ ...e, id: newId("e"), at: at + i / 1000, from: id }); });
+        const total = before.added + news.length, fresh = [...before.made, ...plan.newCategories.map((c) => ({ id: c.id, name: c.name }))];
+        if (total) d.imported({ id, name, at, count: total, months: [...new Set([...before.months, ...monthsOf(news)])], ...(fresh.length ? { made: fresh } : {}) });
+        return { added: news.length, known: plan.known + plan.entries.length - news.length, months: monthsOf(news), made: fresh };
       });
       added += done.added;
       alreadyHere += done.known;
