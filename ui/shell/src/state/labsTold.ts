@@ -846,7 +846,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Creative, the top of the list of sessions",
   },
   liveboard: {
-    sentence: "Only you see a chat's board, unless you pick a shared one. The Agent reads what you change there. A chat opens its board when you press Canvas; a setting can start one for longer tasks, or for every task.",
+    sentence: "Only you see a chat's board, unless you pick a shared one. The Agent reads what you change there. A chat opens its board when you press Canvas; a setting can start one for longer tasks, or for every task. If Mini asks before it draws, Allow for this task covers all of that task's drawing.",
     where: "Agent chats, with Canvas installed",
   },
   livecards: {
