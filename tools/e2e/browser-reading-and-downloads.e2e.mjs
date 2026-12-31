@@ -15,6 +15,7 @@ try {
   await site.route("https://harbour.example/**", (r) => r.fulfill({ contentType: "text/html", body: SITE }));
   await site.goto(URL_);
   const engine = async (op, a) => (op === "create" ? { id: "wv_1", engine: "system", kind: "native", loading: false } : op === "eval" ? { result: await site.evaluate(a.script).catch(() => null) } : op === "list" ? { webviews: [{ id: "wv_1", loading: false }] } : {});
+  let before = false; // a view was closed before this one, with the page in it
   const open = async (o = {}) => {
     const sockets = [];
     const v = await t.open(APP, { w: 1180, h: 760, params: { url: URL_ }, settings: {}, ...o, onPage: (page) => {
@@ -25,7 +26,12 @@ try {
     } });
     await v.frame.getByRole("button", { name: "More", exact: true }).waitFor();
     await v.page.waitForTimeout(800);
-    return { ...v, say: (e) => { for (const s of sockets) s.send(JSON.stringify({ type: "webview.event", appId: APP, id: "wv_1", ...e })); } };
+    const say = (e) => { for (const s of sockets) s.send(JSON.stringify({ type: "webview.event", appId: APP, id: "wv_1", ...e })); };
+    // The desktop says that the page went with its view. Without that word the next view waits eight seconds for one that may still be there.
+    const there = v.frame.getByText("This tab is open in another Browser view");
+    if (before) { await there.waitFor(); say({ event: "closed", reason: "view_closed" }); await there.waitFor({ state: "hidden", timeout: 5000 }); await v.page.waitForTimeout(300); }
+    before = true;
+    return { ...v, say };
   };
   const file = { event: "download", downloadId: "d1", url: "https://harbour.example/report.csv", suggestedFilename: "tides-2026.csv", totalBytes: 2048 };
 

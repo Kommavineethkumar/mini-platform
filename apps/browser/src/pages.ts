@@ -1308,7 +1308,8 @@ export function ensurePage(tab: Tab): Promise<void> {
     if (held(tab.id)) return;
     const placement = await acquire(tab.id).catch(() => "unconfirmed" as const);
     if (held(tab.id) || !tabs.value.tabs.some((t) => t.id === tab.id)) return;
-    if (placement === "elsewhere") { setPage(tab.id, { elsewhere: true, failed: undefined }); return; }
+    // It listens from here on, also with no page of its own: the word that the other view closed is what frees the tab.
+    if (placement === "elsewhere") { wv.onEvent(onEvent); setPage(tab.id, { elsewhere: true, failed: undefined }); return; }
     if (placement === "unconfirmed") {
       setPage(tab.id, { elsewhere: false, loading: false, failed: "Mini couldn’t confirm the tab’s location. Try again." });
       return;
