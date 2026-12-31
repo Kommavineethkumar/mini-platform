@@ -76,12 +76,12 @@ export function upcoming(next: string, day: string, currency: string, used: Read
   return freeFrom(recounted(start, () => most + 1n), used);
 }
 
-/** The year that stands in a number and moves on, and the one it would be on this day. */
-function yearsIn(next: string, day: string, currency: string): { stands: number; on: number } | null {
+/** The year that stands in a number and moves on, the one it would be on this day, and the number with another year in it. */
+function yearsIn(next: string, day: string, currency: string): { stands: number; on: number; in: (year: number) => string } | null {
   const year = Number(day.slice(0, 4)), two = OVER_TWO.exec(next), last = two?.[3] ?? "";
-  if (two && follows(two[1] ?? "", last) && !isCount(next, two.index + two[0].length - last.length)) return { stands: Number(two[1]), on: Number(day.slice(5, 7)) >= (FROM_JULY.has(currency) ? 7 : 4) ? year : year - 1 };
+  if (two && follows(two[1] ?? "", last) && !isCount(next, two.index + two[0].length - last.length)) return { stands: Number(two[1]), on: Number(day.slice(5, 7)) >= (FROM_JULY.has(currency) ? 7 : 4) ? year : year - 1, in: (y) => next.replace(OVER_TWO, `${y}${two[2]}${String(y + 1).slice(-last.length)}`) };
   const one = YEAR.exec(next);
-  return one && !isCount(next, one.index) ? { stands: Number(one[1]), on: year } : null;
+  return one && !isCount(next, one.index) ? { stands: Number(one[1]), on: year, in: (y) => next.replace(YEAR, String(y)) } : null;
 }
 /**
  * What an invoice of `day` gets when it is written on `today`: one of December that is written in January still has a number of the old
@@ -90,6 +90,20 @@ function yearsIn(next: string, day: string, currency: string): { stands: number;
 export function upcomingFor(next: string, day: string, today: string, currency: string, used: ReadonlySet<string>): string {
   const years = yearsIn(next, day, currency);
   return upcoming(next, day < today && years && years.stands <= years.on ? day : today, currency, used);
+}
+
+/**
+ * What a draft that repeats gets for `day`, made on `today`: as `upcomingFor`, and where the new year has begun to count it still goes on
+ * from the highest number of its own year. The dates that were missed are made one invoice after another, so January may come first.
+ */
+export function upcomingMissed(next: string, day: string, today: string, currency: string, used: ReadonlySet<string>): string {
+  const now = upcomingFor(next, day, today, currency, used), years = yearsIn(next, day, currency);
+  if (day >= today || !years || years.stands <= years.on) return now;
+  const was = years.in(years.on), { look } = partsOf(was);
+  let most = 0n;
+  for (const u of used) { const one = canCount(u) ? partsOf(u) : null; if (one && one.look === look && one.count > most) most = one.count; }
+  // Nothing has a number of that year: it is one of today's.
+  return most ? freeFrom(recounted(was, () => most + 1n), used) : now;
 }
 
 /** What comes after `given` was used: one further in the same row, else `next` as it was. The very first invoice sets the row. */

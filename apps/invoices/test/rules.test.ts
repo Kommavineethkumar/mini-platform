@@ -3,7 +3,7 @@ import { readAmount, readQuantity, readRate } from "../src/money";
 import { describe, expect, it } from "vitest";
 import { addDays, dueText, isDay, overdueText } from "../src/days";
 import { byUrgency, readInvoice, readRows, type Row, stateOf, waitingOf } from "../src/invoice";
-import { after, freeFrom, inYear, nextAfter, onDay, upcomingFor } from "../src/numbers";
+import { after, freeFrom, inYear, nextAfter, onDay, upcomingFor, upcomingMissed } from "../src/numbers";
 import { breakRows, paperHtml, paperName, paperPage } from "../src/paper";
 import { invoiceText, overdueSum, plainWriter, reminderText, type Sheet, standsText, waitingText } from "../src/words";
 import { entriesOf, yearCsv, yearsOf, yearSums } from "../src/year";
@@ -27,6 +27,14 @@ describe("numbers", () => {
     const got = (next: string, day: string, currency = "INR", used: string[] = []): string => upcomingFor(next, day, "2027-04-02", currency, new Set(used));
     expect([got("2026-27/041", "2027-03-31"), got("2026-27/041", "2027-04-01"), got("2026-27/041", "2027-03-31", "INR", ["2026-27/041"])]).toEqual(["2026-27/041", "2027-28/001", "2026-27/042"]);
     expect([got("041/2026", "2026-12-31"), got("INV-041", "2026-12-31"), got("2027-003", "2026-12-31"), got("2027-28/003", "2027-03-31")]).toEqual(["041/2026", "INV-041", "2027-003", "2027-28/003"]);
+  });
+  it("of a repeating draft go on in their own year, also once the next one counts", () => {
+    const on = (next: string, day: string, today: string, used: string[], money = "EUR") => upcomingMissed(next, day, today, money, new Set(used));
+    // The new year has not begun to count, or it has.
+    expect([on("2026-041", "2026-12-31", "2027-01-02", ["2026-040"]), on("2027-003", "2026-12-31", "2027-01-08", ["2026-040", "2026-007", "2027-002"])]).toEqual(["2026-041", "2026-041"]);
+    expect([on("03/2027", "2026-12-31", "2027-01-08", ["12/2026"]), on("2027-28/004", "2027-03-31", "2027-04-09", ["2026-27/009"], "INR")]).toEqual(["13/2026", "2026-27/010"]);
+    // No year in it, none of that year, or a day of this one.
+    expect([on("INV-041", "2026-12-31", "2027-01-02", []), on("2027-003", "2026-12-31", "2027-01-08", ["2027-002"]), on("2026-041", "2027-01-01", "2027-01-02", ["2026-040"]), on("2026-041", "2026-12-31", "2026-12-31", [])]).toEqual(["INV-041", "2027-003", "2027-001", "2026-041"]);
   });
   it("counts the number before a year at the end, and starts again with the year", () => {
     expect(["7/2026", "FV 09-2026", "INV/012/2026-27", "2026-2030", "2026/7", "5-2026-26", "5-2026-27", "R2/2019"].map(after)).toEqual(["8/2026", "FV 10-2026", "INV/013/2026-27", "2026-2031", "2026/8", "5-2026-27", "5-2026-28", "R2/2020"]);

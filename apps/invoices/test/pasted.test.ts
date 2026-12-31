@@ -26,6 +26,11 @@ describe("lines pasted into an invoice", () => {
     expect(said(text)).toEqual([`${text} | 1 | `]);
   });
 
+  it("takes a dash behind another mark for a minus, so a discount is never billed on top", () => {
+    for (const t of ["Discount: - 50", "Discount; - €50", "Discount, - 50", "Discount = - 50 €", "Discount: − 50,00 €"]) expect(said(t), t).toEqual([`${t} | 1 | `]);
+    expect(["Logo - 400", "Logo – 400", "Logo - €400"].flatMap((t) => said(t))).toEqual(Array(3).fill("Logo | 1 | 400"));
+  });
+
   it("keeps the sign of another currency, so that the box refuses it and nothing is taken for the invoice's own", () => {
     expect(said("Hosting: $120")).toEqual(["Hosting | 1 | $120"]);
     expect(said("Hosting: ₹1,20,000/-", "INR")).toEqual(["Hosting | 1 | 1,20,000"]);

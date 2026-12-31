@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dayOf, yearOf } from "./days";
 import { type Client, type Details, DUE_DAYS_MAX, type Invoice, isObj, listOf, monthEndIn, NO_DETAILS, readClients, readCredited, readDetails, readInvoice, readPayments, readRows, readTaxes, type Row, rowOf } from "./invoice";
-import { canCount, freeFrom, numberKey, upcomingFor } from "./numbers";
+import { canCount, freeFrom, numberKey, upcomingFor, upcomingMissed } from "./numbers";
 import type { Tax } from "./sums";
 
 const BOOK = "book", CLIENTS = "clients", INVOICE = "inv:", YEAR = "year:", LOGO = "logo:", UNDO = "undo:";
@@ -203,6 +203,9 @@ export class Draft {
 
   /** What the next invoice gets when it is of this day. */
   upcoming(day = this.today): string { return upcomingFor(this.book.next, day, this.today, this.book.currency, this.used()); }
+
+  /** What a draft that repeats gets for `day`, which may have gone by. */
+  upcomingMissed(day: string): string { return upcomingMissed(this.book.next, day, this.today, this.book.currency, this.used()); }
 
   /** The next number is one that nothing has. */
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }

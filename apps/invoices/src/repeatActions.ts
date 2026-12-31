@@ -141,7 +141,7 @@ export function repeatActions({ blank, count, keepClient, around, pick, newId, u
   function makeNext(d: Draft, repeats: Repeats, r: Repeat, now: string): { r: Repeat; made: DraftOut } | null {
     const on = nextOf(r);
     if (!on) return null;
-    const { date, due, ...content } = contentOn(r, on), inv = d.put({ ...blank(d, now), ...content, date, due, repeat: { id: r.id, on } });
+    const { date, due, ...content } = contentOn(r, on), inv = d.put({ ...blank(d, now), number: d.upcomingMissed(date), ...content, date, due, repeat: { id: r.id, on } });
     count(d, inv);
     d.settleNext();
     return { r: repeats.put(settled({ ...r, at: r.at + 1, made: [...r.made, { on, id: inv.id }] })), made: { id: inv.id, number: inv.number, client: inv.client.name, date: on, repeat: r.id } };

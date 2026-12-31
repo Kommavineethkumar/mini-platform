@@ -30,8 +30,11 @@ const FIRST = new RegExp(`^(${COUNT})\\s*[xX×]\\s+(\\D.*?)(?:${BEFORE_PRICE}(${
 /** "Logo design, 3, 400": with a space after each comma, or it may be one number. */
 const COMMAS = new RegExp(`^(.*\\D)[,;]\\s+(${COUNT})[,;]\\s+(${AMOUNT})$`);
 const PRICED = new RegExp(`^(.+?)(?:${BEFORE_PRICE}(${AMOUNT})|\\s+(${MONEY}))$`);
-/** Less than nothing, as a discount or money back stands in a list: "-50", "-€50", "€ -50", "(50.00)", "-10%". No price of a line can be that. */
-const MINUS = `[-−–]\\s?${AMOUNT}|(?:${SIGN}|[A-Z]{3})\\s?[-−–]\\s?${NUM}`, LESS = new RegExp(`(?:^|[\\s:;,|=(@])(?:[-−–]${AMOUNT}|(?:${SIGN}|[A-Z]{3})\\s?[-−–]${NUM})(?![\\p{L}\\d])`, "u"), LESS_CELL = new RegExp(`^(?:(?:${MINUS})\\s?%?|\\(\\s?${AMOUNT}\\s?\\)|${AMOUNT}[-−])$`);
+/**
+ * Less than nothing, as a discount or money back stands in a list: "-50", "-€50", "€ -50", "(50.00)", "-10%". No price of a line can be
+ * that. "Discount: - 50" is one too: only a dash with no other mark before it, "Logo - 400", stands between the words and the price.
+ */
+const MINUS = `[-−–]\\s?${AMOUNT}|(?:${SIGN}|[A-Z]{3})\\s?[-−–]\\s?${NUM}`, LESS = new RegExp(`(?:[:;,|=]\\s*[-−–]\\s${AMOUNT}$|(?:^|[\\s:;,|=(@])(?:[-−–]${AMOUNT}|(?:${SIGN}|[A-Z]{3})\\s?[-−–]${NUM})(?![\\p{L}\\d]))`, "u"), LESS_CELL = new RegExp(`^(?:(?:${MINUS})\\s?%?|\\(\\s?${AMOUNT}\\s?\\)|${AMOUNT}[-−])$`);
 const YEAR = /^(?:19|20)\d\d$/;
 const SUM = /^(?:sub\s?-?total|(?:grand |net |gross )?total(?: (?:due|amount|price|cost|sum|payable|to pay))?|balance(?: due)?|amount due)\b(?:[\s(]+(?:incl(?:uding|usive of)?|inc|excl(?:uding|usive of)?|ex|with|without|before|after)\b\.? (?:VAT|GST|tax(?:es)?)\b)?[^\p{L}]*$/iu;
 /** "Total EUR", "Total (USD)" */
