@@ -47,6 +47,8 @@ describe("finding an icon", () => {
   it("offers what fits the title, never for its small words", () => {
     expect(forTitle("Books for the train", 9).some((e) => /book/.test(e.name))).toBe(true);
     expect(forTitle("Notes for the week", 9)).toEqual([]);
+    // What is called so, before what only has to do with it.
+    expect(forTitle("Garden plan", 6)[0]?.name).toBe("house with garden");
   });
 });
 

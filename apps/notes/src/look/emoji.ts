@@ -48,12 +48,13 @@ export function oftenUsed(): Emoji[] {
 
 /** Words that say nothing about what a note is. */
 const PLAIN = new Set("the and for with from this that new note notes our your my are was has not all out off one two get how what when who why about into over list day week".split(" "));
-/** The emoji whose own words are in a note's title, a few for each word, for the top of the picker. */
+/** The emoji whose words are in a note's title, a few for each word, for the top of the picker. One that is called so comes before one
+ *  that only has to do with it: a garden is a house with a garden, and then a bug. */
 export function forTitle(title: string, most: number): Emoji[] {
   const each = [...new Set(wordsIn(title))].filter((w) => w.length > 2 && !PLAIN.has(w)).slice(0, 8).map((w) => {
     const one = w.endsWith("s") && w.length > 4 ? w.slice(0, -1) : w;
-    return emojiGroups().flatMap((g) => (g.name === "Flags" ? [] : g.list)).map((e) => ({ e, at: e.words.findIndex((x) => x === w || x === one) }))
-      .filter((x) => x.at >= 0).sort((a, b) => a.at - b.at).map((x) => x.e);
+    return emojiGroups().flatMap((g) => (g.name === "Flags" ? [] : g.list)).map((e) => { const at = e.words.findIndex((x) => x === w || x === one); return { e, at, own: at < wordsIn(e.name).length }; })
+      .filter((x) => x.at >= 0).sort((a, b) => Number(b.own) - Number(a.own) || a.at - b.at).map((x) => x.e);
   });
   const out: Emoji[] = [];
   for (let i = 0; out.length < most && each.some((l) => l.length > i); i++) for (const l of each) { const e = l[i]; if (e && !out.includes(e) && out.length < most) out.push(e); }
