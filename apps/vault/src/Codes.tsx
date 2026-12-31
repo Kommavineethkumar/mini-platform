@@ -120,7 +120,7 @@ export function Codes({ draft, onDraft, items, logins, waitingOn, onCopy, onSaid
   useLayoutEffect(() => {
     if (was.current === mode) return;
     was.current = mode;
-    if (mode === "list" && focusFell()) (card.current?.querySelector<HTMLElement>(".code-card[data-fresh]") ?? card.current?.querySelector<HTMLElement>(".code-add"))?.focus({ preventScroll: true });
+    if (mode === "list" && focusFell()) (card.current?.querySelector<HTMLElement>(".code-card[data-fresh]") ?? card.current?.querySelector<HTMLElement>(".code-add, .mini-empty-panel .btn") ?? card.current)?.focus({ preventScroll: true });
   }, [mode]);
 
   const shown = useMemo(() => favouritesFirst(filterItems([...items], query, "all")), [items, query]);

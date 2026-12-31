@@ -199,3 +199,13 @@ it("covers a setup key while Vault is hidden or locked, and has it back as it wa
   await press("Close adding a code"); await press("Add code");
   expect(field()?.value).toBe("");
 });
+
+it("keeps the keyboard on the card when adding the first code is given up, so Escape closes it next", async () => {
+  mock.items = mock.items.map(i => ({ ...i, hasTotp: false }));
+  await start(); await press("Add code");
+  const escape = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
+  await escape();
+  expect([host.querySelector("#codes-title")?.textContent, document.activeElement?.textContent]).toEqual(["2FA codes", "Add code"]);
+  await escape();
+  expect(host.querySelector("#codes-title")).toBeNull();
+});
