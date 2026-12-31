@@ -70,3 +70,8 @@ it("puts what begins like the words first, and reads them without case and accen
   expect(fitting(lines, "desi").map((l) => l.what)).toEqual(["Design system", "Site design", "Redesign"]);
   expect(fitting(lines, "CAFE").map((l) => l.what)).toEqual(["Café menu"]);
 });
+it("does not take two words for one where a sign after a letter is a vowel or makes it another letter", () => {
+  const lines = ["दिन का काम", "दान का काम", "ガス", "カス"].map((what) => ({ what, quantity: 1000, price: 100 }));
+  expect(earlierLines([{ number: "1", date: "2026-12-01", currency: "INR", lines }], "INR").map((l) => l.what)).toEqual(["दिन का काम", "दान का काम", "ガス", "カス"]);
+  expect(fitting(lines, "दान").map((l) => l.what)).toEqual(["दान का काम"]);
+});

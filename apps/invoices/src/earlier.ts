@@ -16,8 +16,10 @@ export interface EarlierLine {
 }
 export interface EarlierOut { currency: string; lines: EarlierLine[]; /** How many fit, also those not given. */ count: number }
 
+/** The accents of Latin, Greek and Cyrillic letters, and the vowel points of Hebrew and Arabic, which are mostly left out. In other scripts such a sign is a letter of its own. */
+const ACCENTS = /[\u0300-\u036f\u0591-\u05bd\u064b-\u065f\u0670]+/g;
 /** As typed, whatever its case, its accents and its spaces. */
-export const wordsOf = (s: string): string => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const wordsOf = (s: string): string => s.normalize("NFD").replace(ACCENTS, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** `papers` the newest first. */
 export function earlierLines(papers: Iterable<Pick<Invoice | Quote, "number" | "date" | "currency" | "lines">>, currency: string): EarlierLine[] {
