@@ -37,6 +37,15 @@ describe("buildPacket", () => {
     expect(JSON.stringify(excluded)).not.toMatch(/access_token|hunter2|AKIA|correct-horse/);
   });
 
+  it("leaves out a page whose note holds a key of any of the common services, or a sign-in in an address", () => {
+    const mix = "a1B2c3D4e5F6g7H8".repeat(3), kept = { url: "https://ok.example/", title: "OK", note: "Read this at https://a.example:8443/@ada" };
+    for (const s of [`github${"_pat_"}${mix}`, `gl${"pat-"}${mix}`, `AI${"za"}${mix.slice(0, 35)}`, `sk${"_live_"}${mix}`, "postgres://app:sunshine@db.example/main"]) {
+      const { packet, excluded } = buildPacket([kept, { url: "https://y.example/", title: "Y", note: `with ${s}` }]);
+      expect(packet.entries.map((e) => e.url), s).toEqual(["https://ok.example/"]);
+      expect(excluded.map((e) => e.reason), s).toEqual(["secret"]);
+    }
+  });
+
   it("drops duplicates (same page, any fragment) and pages over the limit", () => {
     const many = Array.from({ length: PACKET_MAX_ENTRIES + 2 }, (_, i) => ({ url: `https://s.example/${i}`, title: `P${i}` }));
     const { packet, excluded } = buildPacket([{ url: "https://s.example/0#a" }, ...many]);
