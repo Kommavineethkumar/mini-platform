@@ -1,7 +1,8 @@
 // A page that cannot be opened, in the real Browser with the Chromium engine: an address nobody answers at is told at once, a slow site
 // is opened without a wait and its failure is told when it comes, and trying again opens the site once it answers. A followed link that
 // leads nowhere is told too, Back leaves it for the page before it, and the note goes by itself when the page comes after all.
-// Not in gate-list.txt: it needs the built shell, the packed apps and a Chrome:
+// Not in gate-list.txt: it needs the built shell, the packed apps and Google Chrome (a plain Chromium build does not ask again by itself,
+// which the last check is about):
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_ENGINE_NO_SANDBOX=1 CHROME=/path/to/chrome \
 //   [MINI_SHOTS=dir] node tools/e2e/page-failed.e2e.mjs --binary target/release/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
@@ -102,10 +103,16 @@ try {
   });
   await check("the note goes by itself when Chromium gets the page after all", async () => {
     await follow(); await again().waitFor({ timeout: 5000 });
-    const back = createHttp((_q, r) => { r.setHeader("content-type", "text/html"); r.end("<!doctype html><title>Timetable</title><h1>Timetable</h1>"); });
+    let came = 0;
+    const back = createHttp((_q, r) => { came++; r.setHeader("content-type", "text/html"); r.end("<!doctype html><title>Timetable</title><h1>Timetable</h1>"); });
     await new Promise((ok) => back.listen(Number(new URL(goneUrl).port), "127.0.0.1", ok));
-    try { const at = Date.now(); await card().waitFor({ state: "hidden", timeout: 45000 }); console.log(`  gone after ${Date.now() - at} ms`); await page.waitForTimeout(1000); }
-    finally { await shot("07-came-after-all"); back.closeAllConnections(); back.close(); }
+    try {
+      const at = Date.now();
+      // Google Chrome asks again by itself. The plain Chromium build never does, so with that one the page can't come.
+      while (!came && Date.now() - at < 45000) await wait(100);
+      assert.ok(came, "this browser never asked for the page again by itself: run this with Google Chrome, not a plain Chromium build");
+      await card().waitFor({ state: "hidden", timeout: 10000 }); console.log(`  gone after ${Date.now() - at} ms`); await page.waitForTimeout(1000);
+    } finally { await shot("07-came-after-all"); back.closeAllConnections(); back.close(); }
   });
 } catch (e) { console.log(`       ${e.message}`); } finally { slow.close(); await t.close(); }
 done(t.errors.filter((e) => !/Failed to load resource|Permissions policy violation/.test(e)));
