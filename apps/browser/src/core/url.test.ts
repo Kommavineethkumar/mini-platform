@@ -29,6 +29,14 @@ describe("parseInput", () => {
     expect(url("myapp.local")).toBe("http://myapp.local/");
   });
 
+  it("keeps the spaces of a file's name in an address on your own server, and searches for words with a slash in them", () => {
+    expect(url("localhost:8000/My notes.html")).toBe("http://localhost:8000/My%20notes.html");
+    expect(url("localhost/a b/c d?q=e f")).toBe("http://localhost/a%20b/c%20d?q=e%20f");
+    expect(url("nas.local/Holiday photos/")).toBe("http://nas.local/Holiday%20photos/");
+    expect(url("example.com:8443/a b")).toBe("https://example.com:8443/a%20b");
+    for (const s of ["and/or in contracts", "10.0.0.1/24 subnet", "example.com/a b", "localhost not working", "localhost:3000/a\nb", "c:/My files", "note:/ a b"]) expect(parseInput(s).kind, s).toBe("search");
+  });
+
   it("opens names written in other scripts, typed or pasted, also as the xn-- text a page shows", () => {
     expect(url("bücher.de")).toBe("https://xn--bcher-kva.de/");
     expect(url("例え.jp/道")).toBe("https://xn--r8jz45g.jp/%E9%81%93");
