@@ -126,3 +126,19 @@ it("Invoice: more work on one that is paid leaves what came in as it was", () =>
   await by.press("Not paid after all");
   expect(by.text("#sheet")).toContain("Still to pay$100.00");
 }, { "app:invoices": [old("7", 500, { got: [{ id: "a", date: day(-2), amount: 200 }, { id: "b", date: day(0), amount: 300 }], paid: day(0) })], "app:current": "7" }));
+
+// Parts of 3.50 and 3.50 of 7.40 became 4 and 4 of 7 yen, and the third one was owed a yen for a dinner.
+it("Shared costs: uneven parts still come to the cost in a currency without cents", () => use(split, async (by) => {
+  await by.press("People");
+  by.type("#currency", "JPY");
+  await by.press("Costs");
+  expect(by.text("#costs")).toContain("for A \u00a53, B \u00a54, C \u00a50");
+  expect(by.text("#costs")).toContain("for A \u00a54, B \u00a53, C \u00a53");
+  for (const what of ["Dinner", "Tea"]) {
+    await by.press(`Change ${what}`);
+    await by.send("#form");
+    expect(by.text("#error")).toBe("");
+  }
+}, { "app:groups": [{ id: "g", name: "Trip", cur: "USD", people: ["a", "b", "c"].map((id, tone) => ({ id, name: id.toUpperCase(), tone })), costs: [
+  { id: "1", what: "Dinner", amount: 740, by: "a", for: ["a", "b", "c"], date: day(0), own: { a: 350, b: 350 } },
+  { id: "2", what: "Tea", amount: 1000, by: "a", for: ["a", "b", "c"], date: day(0), own: { a: 340, b: 330, c: 330 } }] }] }));

@@ -440,7 +440,14 @@ $("add-person").addEventListener("submit", (e) => {
 });
 $("title").addEventListener("change", (e) => { const name = e.target.value.trim(); if (!name) { e.target.value = now().name; return; } now().name = name; touched(); });
 $("currency").append(...CURRENCIES.map((c) => { let word = c; try { word = `${c}, ${new Intl.DisplayNames(undefined, { type: "currency" }).of(c)}`; } catch { /* The code says it too. */ } return el("option", { value: c }, word); }));
-$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; const to = (n) => Math.max(1, Math.round(n / was * is)); for (const c of g.costs) { c.amount = to(c.amount); for (const id in c.own) c.own[id] = to(c.own[id]); } touched(); clearForm(); });
+/** Parts rounded to the coins of another currency can come to a coin more or less than the cost: the largest takes the difference. */
+function evened(c) {
+  const ids = Object.keys(c.own), most = () => ids.reduce((a, b) => (c.own[b] > c.own[a] ? b : a));
+  let over = ids.reduce((n, id) => n + c.own[id], 0) - c.amount;
+  for (; over > 0; over--) c.own[most()]--;
+  if (over < 0 && ids.length === c.for.length) c.own[most()] -= over;
+}
+$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; const to = (n) => Math.max(1, Math.round(n / was * is)); for (const c of g.costs) { c.amount = to(c.amount); if (c.own) { for (const id in c.own) c.own[id] = to(c.own[id]); evened(c); } } touched(); clearForm(); });
 function start(name) {
   const g = blank(name);
   groups.push(g);
