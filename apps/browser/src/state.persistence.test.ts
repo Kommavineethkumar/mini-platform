@@ -266,6 +266,32 @@ describe("while storage does not answer for a moment", () => {
     expect(stored().groups).toEqual([expect.objectContaining({ id: "g", collapsed: true })]);
   });
 
+  it("says it once when storage goes on failing, and again when the tabs are saved, but nothing about a short hiccup", async () => {
+    const a = await frame("a"), said = () => live.toasts.value.map((t) => t.text), live = await import("./live");
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    down();
+    await open(a, "one", 1);
+    beforeWrite = undefined;
+    await a.refreshTabs();
+    expect(said()).toEqual([]);
+    down("internal");
+    await open(a, "two", 2);
+    now += 60_000;
+    await a.refreshTabs();
+    await open(a, "three", 3);
+    expect(said()).toEqual([expect.stringContaining("aren’t saved yet")]);
+    beforeWrite = undefined;
+    await a.refreshTabs();
+    expect(said()).toEqual([expect.stringContaining("aren’t saved yet"), "Your tabs are saved again."]);
+    expect(stored().tabs.map(t => t.id)).toEqual(["one", "two", "three"]);
+    beforeWrite = async () => { throw new Error("kv: database or disk is full"); };
+    await open(a, "four", 4);
+    now += 60_000;
+    await a.refreshTabs();
+    expect(said().at(-1)).toContain("disk is full");
+  });
+
   it("does not send a change again that the host refused, so later ones are still saved", async () => {
     const a = await frame("a");
     down("invalid_input");
