@@ -1,6 +1,6 @@
 // What people coming from a spreadsheet look for in an app made in Builder, for real: `mini serve` and Mini in Chromium. A value is changed
 // where it stands in the Records table, by mouse and by keyboard, and taken back one after the other (docs/design/builder-app-records-table.md);
-// a report is split twice (builder-app-reports.md); and a total says what is archived (builder-app-archive.md). About 25 seconds.
+// a report is split twice and a number in it opens its records (builder-app-reports.md); and a total says what is archived (builder-app-archive.md). About 25 seconds.
 //   CHROME=/path/to/chromium node tools/e2e/made-app-table.e2e.mjs [--binary target/debug/mini] [--out DIR]
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -147,6 +147,32 @@ try {
     await same("without them", async () => (await table()).at(-1).at(-1), "5,583");
     await picture("3-split-twice");
     await view.setViewportSize({ width: 400, height: 760 }); await view.emulateMedia({ colorScheme: "dark" }); await picture("4-split-twice-narrow-dark");
+  });
+  await check("a number in a report opens its records, one of them opens, and the list is there again", async () => {
+    await view.emulateMedia({ colorScheme: "light" }); await view.setViewportSize({ width: 1180, height: 800 });
+    await press("New report"); await frame().getByRole("textbox", { name: "Name" }).fill("By day"); await press("Add a figure or chart");
+    await choose("Split by", "Due"); await press("Add"); await press("Save"); await says("Deals by day");
+    const chart = frame().locator(".report svg[role=img]").first(), room = await chart.boundingBox();
+    await chart.click({ position: { x: room.width / 2, y: room.height / 2 } });
+    const those = () => frame().locator(".those li").evaluateAll((all) => all.map((x) => x.textContent));
+    await until("the records of a step", async () => (await those()).length === 1);
+    await press("Back");
+    await choose("Report", "Overview");
+    await picture("5-overview");
+    await frame().getByRole("button", { name: /^Deals by stage, Won: \d/ }).click();
+    await same("the records of a bar", async () => (await those()).length, 4);
+    await picture("6-those");
+    await view.setViewportSize({ width: 360, height: 700 }); await picture("7-those-narrow"); await press("Back"); await picture("8-overview-narrow");
+    await frame().getByRole("button", { name: /^Deals by stage, Won: \d/ }).click();
+    await frame().locator(".those button").first().click();
+    await until("Mini's window of that deal", () => frame().locator("mini-record").count());
+    await picture("9-one-narrow");
+    await view.keyboard.press("Escape");
+    await press("Reports"); await says("Deals by stage: Won");
+    await frame().locator("footer").getByRole("button", { name: "Select several" }).click(); await says("Select several deals");
+    await same("the ones that can be ticked", () => frame().locator(".rows .line").count(), 3);
+    await picture("10-several-narrow"); await press("Done");
+    await view.setViewportSize({ width: 1180, height: 800 });
   });
   await check("nothing failed in the page", async () => { if (errors.length) throw new Error(errors.join("; ")); });
 } catch (e) {

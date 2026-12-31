@@ -221,6 +221,14 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   // ---- working it out
 
+  /** The records behind each number, for whoever asks which ones those are: beside the result, which stays plain numbers. */
+  const behind = new WeakMap<object, AppRecord[]>();
+  const inside = new WeakMap<object, (row: number, col: number) => AppRecord[]>();
+  const knows = <T extends object>(row: T, rows: AppRecord[]): T => {
+    behind.set(row, rows);
+    return row;
+  };
+
   type RowsOf = (table: string) => AppRecord[];
   /** What a record holds of a field, as the groups it falls in: a key, and how it is said. "" is none. */
   const grouper = (t: TableSpec, by: string, rowsOf: RowsOf) => {
@@ -337,7 +345,10 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const cols = [...list.filter((x) => top.includes(x)), ...(rest.length > 0 ? [{ label: say("Other ({0})", num(rest.length)), rows: [...new Set(rest.flatMap((x) => x.rows))] }] : [])];
     const value = (some: AppRecord[]) => { const got = measureOf(part, some); return got.many > 0 ? got.value : null; };
     const held = cols.map((c) => new Set(c.rows));
-    return { several, across: { heads: cols.map((c) => c.label), cells: groups.map((g) => held.map((set) => value(g.filter((r) => set.has(r))))), feet: cols.map((c) => value(c.rows)), all: value(rows), sums, under } };
+    const got = { heads: cols.map((c) => c.label), cells: groups.map((g) => held.map((set) => value(g.filter((r) => set.has(r))))), feet: cols.map((c) => value(c.rows)), all: value(rows), sums, under };
+    // Past the last column is what a row comes to, past the last row what a column does.
+    inside.set(got, (row, col) => (groups[row] ?? rows).filter((r) => held[col]?.has(r) ?? true));
+    return { several, across: got };
   };
 
   const result = (part: ReportPart, span: ReportSpan, rowsOf: RowsOf, now = new Date(), without = false): ReportResult => {
@@ -384,7 +395,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     }
     if (!part.by) {
       out.title = titleOf(part, rowsOf);
-      out.rows = out.chart = [{ label: out.title, value: whole.value, many: whole.many }];
+      out.rows = out.chart = [knows({ label: out.title, value: whole.value, many: whole.many }, rows)];
       return out;
     }
 
@@ -405,7 +416,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       out.title = titleOf(part, rowsOf, per);
       out.split = say(per === "day" ? "Day" : per === "week" ? "Week" : per === "month" ? "Month" : "Year");
       out.time = true;
-      out.rows = [...bins].map(([b, list]) => ({ ...binWords(b, per), ...measureOf(part, list) }));
+      out.rows = [...bins].map(([b, list]) => knows({ ...binWords(b, per), ...measureOf(part, list) }, list));
       if (part.and) {
         const more = across(t, part, part.and, dated.map(([, r]) => r), [...bins.values()], rowsOf, !(mixed && part.and === money?.name), true);
         out.across = more.across;
@@ -423,7 +434,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const { list, several } = parted(t, part.by, part, rows, rowsOf);
     out.title = titleOf(part, rowsOf);
     out.split = part.by === WHO ? say("Person") : capital(f ? tools.say(f) : "");
-    out.rows = list.map(({ label, value, many }) => ({ label, value, many }));
+    out.rows = list.map(({ label, value, many, rows }) => knows({ label, value, many }, rows));
     // Amounts in several currencies come to nothing together: not along a row of them, and not down a column.
     const more = part.and ? across(t, part, part.and, rows, list.map((x) => x.rows), rowsOf, !(mixed && part.and === money?.name), !(part.by === money?.name && amount && tools.isMoney(t, amount) && list.length > 1)) : null;
     if (several || more?.several) notes.push(say("{0} with several counts in each.", capital(t.one)));
@@ -436,9 +447,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     else {
       const top = list.filter((x) => x.key !== "").sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).slice(0, most - 1);
       const rest = list.filter((x) => !top.includes(x));
-      out.chart = top.map(({ label, value, many }) => ({ label, value, many }));
+      out.chart = top.map(({ label, value, many, rows }) => knows({ label, value, many }, rows));
       if (part.average) notes.push(say("The {0} highest are drawn. The table has all of them.", num(top.length)));
-      else out.chart.push({ label: say("Other ({0})", num(rest.length)), value: rest.reduce((n, x) => n + (x.value ?? 0), 0), many: rest.reduce((n, x) => n + x.many, 0) });
+      else out.chart.push(knows({ label: say("Other ({0})", num(rest.length)), value: rest.reduce((n, x) => n + (x.value ?? 0), 0), many: rest.reduce((n, x) => n + x.many, 0) }, [...new Set(rest.flatMap((x) => x.rows))]));
     }
     return out;
   };
@@ -522,8 +533,22 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     return `\ufeff${out.map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`;
   };
 
+  /** One result for the clipboard: a sheet takes it as cells. Numbers as this person's sheet reads them, and no text runs as a formula. */
+  const cells = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2, useGrouping: false });
+  const tabbed = (r: ReportResult): string => lines(r).map((l) => l.map((c) => (typeof c === "number" ? cells.format(c) : c.replace(/\s+/g, " ").replace(/^(?=[=+\-@])/, "'"))).join("\t")).join("\n");
+  /** The records behind a number, as a list says them: with what each adds to it the largest first, else the latest day first. */
+  const listed = (part: ReportPart, rows: readonly AppRecord[]): { id: string; name: string; value?: number | null; day: string }[] => {
+    const t = byName(part.table);
+    if (!t) return [];
+    const of = part.of, day = part.by && isDay(t, part.by) ? part.by : ownDay(t, rows);
+    return rows.map((r) => {
+      const v = of ? (r as Record<string, unknown>)[of] : undefined;
+      return { id: r.id, name: tools.called(t, r) || say("Without a name"), ...(of ? { value: typeof v === "number" && Number.isFinite(v) ? v : null } : {}), key: dayIn(r, day) };
+    }).sort((a, b) => (of ? (b.value ?? -Infinity) - (a.value ?? -Infinity) || 0 : 0) || b.key.localeCompare(a.key) || a.name.localeCompare(b.name)).map(({ key, ...x }) => ({ ...x, day: key ? LONG.format(dateOf(key)) : "" }));
+  };
+
   /** Archived records among what a report counts, whether it counts them or not. */
   const archived = (r: Report, rowsOf: RowsOf): number => [...new Set(r.parts.map((p) => p.table))].reduce((n, table) => n + rowsOf(table).filter((x) => tools.old(x)).length, 0);
 
-  return { read, result, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
+  return { read, result, behind: (row: object) => behind.get(row) ?? [], inside: (across: object, row: number, col: number) => inside.get(across)?.(row, col) ?? [], listed, tabbed, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
 }

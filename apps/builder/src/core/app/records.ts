@@ -1509,6 +1509,10 @@ export interface RecordsIo {
   onChange(fn: () => void): void;
   /** What the window itself remembers from one time to the next, on this device. */
   note?: { get(): Promise<unknown>; set(v: unknown): Promise<unknown> };
+  /** Opens a record as a press on it in Mini's search does: on the app's own page for one, or in Mini's window. */
+  show?(table: string, id: string): void;
+  /** Opens "Select several" with these. The window that asks is closed first. */
+  select?(some: SomeRecords): void;
   /** The window was closed: back to what opened it. */
   back?(): void;
 }
@@ -2514,6 +2518,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           long: (text) => mini().long?.(text),
+          show: (table, id) => (mini() as { showRecord?(table: string, id: string): void }).showRecord?.(table, id),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },
           ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           samples: {

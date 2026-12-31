@@ -30,6 +30,20 @@ describe("working a report out", () => {
     expect(said(about.result(part({ by: "firm", look: "bars" }), "all", rows([visit("a"), visit("b"), visit("c", { firm: "f1" }), visit("d", { firm: "gone" })], firms), NOW))).toEqual([["Harbor", 1], ["No firm", 3]]);
   });
 
+  it("knows the records behind each number, also behind what is drawn as one and behind a stretch of time", () => {
+    const list = Array.from({ length: 12 }, (_, i) => visit(`v${i}`, { tags: i === 0 ? ["t0", "t11"] : [`t${i}`], hours: i, day: `2026-12-${String((i % 3) + 1).padStart(2, "0")}` }));
+    const ids = (r: AppRecord[]) => r.map((x) => x.id);
+    const r = about.result(part({ by: "tags", look: "bars" }), "all", rows(list), NOW);
+    const other = r.chart.at(-1);
+    expect(other?.label).toBe("Other (5)");
+    for (const x of r.rows) expect(about.behind(x)).toHaveLength(x.many);
+    // One that is in two of them is there once.
+    expect(new Set(ids(about.behind(other ?? {}))).size).toBe(about.behind(other ?? {}).length);
+    const days = about.result(part({ by: "day", per: "day", look: "line" }), "all", rows(list), NOW);
+    expect(ids(about.behind(days.rows[1] ?? {}))).toEqual(["v1", "v4", "v7", "v10"]);
+    expect(about.listed(part({ of: "hours" }), about.behind(days.rows[1] ?? {})).map((x) => [x.name, x.value, x.day])).toEqual([["v10", 10, "December 2, 2026"], ["v7", 7, "December 2, 2026"], ["v4", 4, "December 2, 2026"], ["v1", 1, "December 2, 2026"]]);
+  });
+
   it("goes by the name of a record kept in another app", () => {
     const own = tablesOf('<script type="application/json" data-mini-tables>{"jobs":{"one":"job","title":"what","fields":{"what":"text!","customer":"record: customer"}}}</script><script>mini.table("jobs")</script>');
     const jobs = reportTools(tools, REPORT_LIMITS, own);

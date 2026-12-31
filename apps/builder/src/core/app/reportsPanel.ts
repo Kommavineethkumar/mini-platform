@@ -5,10 +5,10 @@
 // One closed function, serialised with `toString()` into a file of its own beside the page (`REPORTS_FILE`), so nothing outside
 // its own body. What is printed is drawn once more in the page itself, on white, since only what is in the page can be.
 import { PRINT_CSS, printer } from "./print";
-import type { RecordsIo } from "./records";
+import type { AppRecord, RecordsIo } from "./records";
 import { WINDOW_CSS } from "./recordsPanel";
 import { reportsWords } from "./reportsWords";
-import { type Report, REPORT_LIMITS, type ReportLook, type ReportPart, type ReportPer, type ReportResult, type ReportStore, REPORTS_NAME, type ReportSpan, reportTools, type SavedReport } from "./reports";
+import { type Report, REPORT_LIMITS, type ReportLook, type ReportPart, type ReportPer, type ReportResult, type ReportRow, type ReportStore, REPORTS_NAME, type ReportSpan, reportTools, type SavedReport } from "./reports";
 import { type Say, sayerSource, saidIn } from "./say";
 
 /** The figures and charts, in the window and on paper. `$`: what they are in. */
@@ -73,6 +73,20 @@ const CSS = [
   ".tip b{font-weight:600}",
   ".more{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-body,1em);text-decoration:underline;text-underline-offset:3px;cursor:pointer}",
   ".more:hover{color:var(--text,inherit)}",
+  // A number that opens its records looks like the number it is, until somebody is on it.
+  ".n{padding:0 var(--sp-05,2px);margin:0 calc(0px - var(--sp-05,2px));border:0;border-radius:var(--r-sm,4px);background:none;font:inherit;letter-spacing:inherit;color:inherit;text-align:inherit;cursor:pointer}",
+  ".n:hover,li:hover>.n,li:hover>.run>.n{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}",
+  ":is(.bars,.key) li:has(.n){cursor:pointer}",
+  ".opens{cursor:pointer}",
+  ".links{display:flex;flex-wrap:wrap;gap:0 var(--sp-4)}",
+  ".those{gap:0;width:100%;overflow:hidden;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
+  ".those li{padding:0}",
+  ".those li+li{border-top:1px solid var(--border,currentColor)}",
+  ".those button{display:flex;align-items:center;gap:var(--sp-3);width:100%;min-height:40px;padding:var(--sp-15) var(--sp-35);border:0;background:none;font:inherit;color:inherit;text-align:start;cursor:pointer}",
+  ".those button:hover{background:var(--accent-soft,transparent)}",
+  ".those button:focus-visible{outline-offset:-2px}",
+  ".those .what{flex:1;min-width:0;overflow-wrap:anywhere}",
+  ".those b{font-weight:500;font-variant-numeric:tabular-nums}",
   ".tall{max-height:260px;overflow:auto}",
   ".tall thead th{position:sticky;top:0;z-index:1;background:var(--card,Canvas)}", // style-ok: over the rows of its own table
   ".tall .across tr>:first-child{position:sticky;left:0;min-width:96px;max-width:200px;background:var(--card,Canvas)}", // style-ok: over the cells that slide under it
@@ -85,7 +99,7 @@ const CSS = [
   ".x:disabled{opacity:.35;cursor:default}",
   ".x svg{display:block;width:16px;height:16px}",
   "@media (max-width:480px){.picks select{flex:1 1 130px}.picks .b{margin-inline-start:0;flex:1 1 100%}.report .bars .name{max-width:110px}}",
-  "@media (pointer:coarse){.x{width:44px;height:44px;padding:var(--sp-3)}.more,input[type=text]{min-height:44px}}",
+  "@media (pointer:coarse){.x{width:44px;height:44px;padding:var(--sp-3)}.more,input[type=text],.those button{min-height:44px}td .n{padding-block:var(--sp-2)}}",
 ].join("");
 
 /** On paper: in the page's own document, so what the app says about its elements is taken back first. */
@@ -198,6 +212,14 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
 
   // ---- drawing
 
+  /** Asks which records are behind a number. Only in a report that is looked at: not on paper, and not while one is made. */
+  type Which = (r: ReportResult, words: string, rows: AppRecord[]) => void;
+  /** A number, which opens its records where there are some. */
+  const figureOf = (tag: "b" | "span", text: string, r: ReportResult, words: string, rows: AppRecord[], which?: Which): HTMLElement =>
+    which && rows.length > 0 ? el("button", { type: "button", class: "n", title: say("Show the records"), "aria-label": `${words ? `${r.title}, ${words}` : r.title}: ${text}. ${say("Show the records")}`, onclick: (e: Event) => { e.stopPropagation(); which(r, words, rows); } }, tag === "b" ? el("b", {}, text) : text) : el(tag, {}, text);
+  /** The whole line of a chart does what its number does. */
+  const lineTo = (r: ReportResult, x: ReportRow, which?: Which) => (which && about.behind(x).length > 0 ? { onclick: () => which(r, x.long ?? x.label, about.behind(x)) } : {});
+
   /** Round steps from 0 (or the lowest) to past the highest. */
   const ticks = (low: number, high: number, whole: boolean) => {
     const raw = (high - low || Math.abs(high) || 1) / 4;
@@ -209,7 +231,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     return list;
   };
   /** A line or upright bars over time. `live`: pointing at it and the arrow keys say one step at a time. */
-  const overTime = (r: ReportResult, width: number, live: boolean) => {
+  const overTime = (r: ReportResult, width: number, live: boolean, which?: Which) => {
     const rows = r.chart;
     const values = rows.map((x) => x.value).filter((v): v is number => v !== null);
     const marks = ticks(Math.min(0, ...values), Math.max(0, ...values), values.every(Number.isInteger));
@@ -295,11 +317,24 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       const box = pic.getBoundingClientRect();
       point(Math.max(0, Math.min(rows.length - 1, Math.floor((((e as PointerEvent).clientX - box.left) * (width / (box.width || width)) - left) / slot))));
     });
+    /** The records of the step that is pointed at. */
+    const those = () => {
+      const v = rows[on];
+      if (which && v && about.behind(v).length > 0) which(r, v.long ?? v.label, about.behind(v));
+    };
+    if (which) {
+      pic.setAttribute("class", "opens");
+      pic.addEventListener("click", those);
+    }
     pic.addEventListener("pointerleave", () => point(-1));
     pic.addEventListener("blur", () => point(-1));
     pic.addEventListener("keydown", (e) => {
       const key = (e as KeyboardEvent).key;
       const to = ({ ArrowLeft: on < 0 ? rows.length - 1 : Math.max(0, on - 1), ArrowRight: Math.min(rows.length - 1, on + 1), Home: 0, End: rows.length - 1 } as Record<string, number>)[key];
+      if (key === "Enter" && on >= 0) {
+        e.preventDefault();
+        return those();
+      }
       if (key === "Escape" && on >= 0) {
         // Only what it says goes, not the window.
         e.preventDefault();
@@ -311,16 +346,16 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     });
     return plot;
   };
-  const drawBars = (r: ReportResult) => {
+  const drawBars = (r: ReportResult, which?: Which) => {
     const most = Math.max(...r.chart.map((x) => Math.abs(x.value ?? 0))) || 1;
     // The value has its own room beside the longest bar.
     return el("ul", { class: "bars", "aria-label": r.title }, ...r.chart.map((x) => {
       const fill = el("i", { "aria-hidden": "true" });
       fill.style.width = `calc((100% - ${Math.max(...r.chart.map((v) => shown(v.value).length)) + 2}ch) * ${(Math.abs(x.value ?? 0) / most).toFixed(4)})`;
-      return el("li", {}, el("span", { class: "name", title: x.label }, x.label), el("span", { class: "run" }, !!x.value && fill, el("b", {}, shown(x.value))));
+      return el("li", lineTo(r, x, which), el("span", { class: "name", title: x.label }, x.label), el("span", { class: "run" }, !!x.value && fill, figureOf("b", shown(x.value), r, x.label, about.behind(x), which)));
     }));
   };
-  const drawSplit = (r: ReportResult) => {
+  const drawSplit = (r: ReportResult, which?: Which) => {
     const parts = r.chart.filter((x) => (x.value ?? 0) > 0);
     const whole = parts.reduce((n, x) => n + (x.value ?? 0), 0);
     const steps = [100, 74, 54, 38, 24, 12];
@@ -334,43 +369,59 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
         piece.style.flex = `${x.value} 1 0`;
         return piece;
       })),
-      el("ul", { class: "key", "aria-label": r.title }, ...parts.map((x, i) => el("li", {}, fill(el("i", { "aria-hidden": "true" }), i), el("span", { class: "name", title: x.label }, x.label), el("b", {}, shown(x.value)), el("span", { class: "part" }, share.format((x.value ?? 0) / whole))))));
+      el("ul", { class: "key", "aria-label": r.title }, ...parts.map((x, i) => el("li", lineTo(r, x, which), fill(el("i", { "aria-hidden": "true" }), i), el("span", { class: "name", title: x.label }, x.label), figureOf("b", shown(x.value), r, x.label, about.behind(x), which), el("span", { class: "part" }, share.format((x.value ?? 0) / whole))))));
   };
   /** Split twice: a column for each of the second split, each cell the darker the more there is. */
-  const drawAcross = (r: ReportResult, across: NonNullable<ReportResult["across"]>) => {
+  const drawAcross = (r: ReportResult, across: NonNullable<ReportResult["across"]>, which?: Which) => {
     const [head = [], ...rows] = about.lines(r);
     const feet = across.under ? rows.splice(-1) : [];
     const most = Math.max(...across.cells.flat().map((v) => Math.abs(v ?? 0)));
     const last = across.sums ? head.length - 1 : -1;
-    const line = (row: (string | number)[], shade: boolean) => el("tr", {}, ...row.map((c, i) => {
+    const line = (row: (string | number)[], shade: boolean, n: number) => el("tr", {}, ...row.map((c, i) => {
       if (i === 0) return el("th", { scope: "row" }, String(c));
-      const cell = el("td", i === last ? { class: "sum" } : {}, typeof c === "number" ? num(c) : c);
+      const cell = el("td", i === last ? { class: "sum" } : {}, typeof c === "number" ? figureOf("span", num(c), r, `${row[0]}, ${head[i]}`, about.inside(across, n, i - 1), which) : c);
       if (shade && i !== last && typeof c === "number" && c !== 0 && most > 0) cell.style.setProperty("--much", (Math.abs(c) / most).toFixed(2));
       return cell;
     }));
-    return el("table", { class: "across" }, el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { scope: "col", ...(i === last ? { class: "sum" } : {}) }, String(h))))), el("tbody", {}, ...rows.map((row) => line(row, true))), feet.length > 0 && el("tfoot", {}, ...feet.map((row) => line(row, false))));
+    return el("table", { class: "across" }, el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { scope: "col", ...(i === last ? { class: "sum" } : {}) }, String(h))))), el("tbody", {}, ...rows.map((row, n) => line(row, true, n))), feet.length > 0 && el("tfoot", {}, ...feet.map((row) => line(row, false, rows.length))));
   };
-  const drawTable = (r: ReportResult) => {
-    if (r.across) return drawAcross(r, r.across);
+  const drawTable = (r: ReportResult, which?: Which) => {
+    if (r.across) return drawAcross(r, r.across, which);
     const [head = [], ...rows] = about.lines(r);
-    return el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, String(h))))), el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((c, i) => (i === 0 ? el("th", { scope: "row" }, String(c)) : el("td", {}, typeof c === "number" ? num(c) : c)))))));
+    return el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, String(h))))), el("tbody", {}, ...rows.map((row, n) => el("tr", {}, ...row.map((c, i) => (i === 0 ? el("th", { scope: "row" }, String(c)) : el("td", {}, typeof c === "number" ? figureOf("span", num(c), r, String(row[0]), about.behind(r.rows[n] as ReportRow), which) : c)))))));
   };
-  const figure = (r: ReportResult) => el("div", { class: "fig" }, el("p", { class: "sub" }, r.title), el("p", { class: "big" }, shown(r.total)), r.change && el("p", { class: "sub" }, say("{0}.", r.change)), r.notes.length > 0 && el("p", { class: "sub" }, r.notes.join(" ")));
+  const figure = (r: ReportResult, which?: Which) => el("div", { class: "fig" }, el("p", { class: "sub" }, r.title), el("p", { class: "big" }, figureOf("span", shown(r.total), r, "", about.behind(r.rows[0] ?? r), which)), r.change && el("p", { class: "sub" }, say("{0}.", r.change)), r.notes.length > 0 && el("p", { class: "sub" }, r.notes.join(" ")));
 
   /** Charts whose numbers are open, by what they show. */
   const opened = new Set<string>();
-  const chart = (r: ReportResult, width: number, live: boolean) => {
+  /** Puts the numbers of one chart on the clipboard, for a mail or a sheet. The button says how it went. */
+  const copier = (r: ReportResult) => {
+    const b: HTMLButtonElement = el("button", { type: "button", class: "more", "aria-label": `${say("Copy the numbers")}: ${r.title}`, onclick: async () => {
+      let words = say("Copied");
+      try {
+        await win.navigator.clipboard.writeText(about.tabbed(r));
+      } catch {
+        words = say("That did not work. Try again.");
+      }
+      b.replaceChildren(el("span", { role: "status" }, words));
+      setTimeout(() => { b.textContent = say("Copy the numbers"); }, 2500);
+    } }, say("Copy the numbers"));
+    return b;
+  };
+  const chart = (r: ReportResult, width: number, live: boolean, which?: Which) => {
     const card = el("div", { class: "card" }, el("h3", {}, r.title));
     const nothing = !r.rows.some((x) => x.value !== null && x.value !== 0);
     if (nothing) card.append(el("p", { class: "sub" }, say("Nothing to show for this time.")));
-    else if (r.look === "table") card.append(el("div", { class: live ? "tall" : "", ...(live && (r.rows.length > 8 || r.across) ? { tabindex: "0", role: "group", "aria-label": r.title } : {}) }, drawTable(r)));
+    else if (r.look === "table") card.append(el("div", { class: live ? "tall" : "", ...(live && (r.rows.length > 8 || r.across) ? { tabindex: "0", role: "group", "aria-label": r.title } : {}) }, drawTable(r, which)));
     else {
       const shares = r.look === "split" && !r.chart.some((x) => (x.value ?? 0) < 0);
-      card.append(r.time ? overTime(r, width, live) : shares ? drawSplit(r) : drawBars(r));
+      card.append(r.time ? overTime(r, width, live, which) : shares ? drawSplit(r, which) : drawBars(r, which));
     }
     if (r.notes.length > 0) card.append(el("p", { class: "sub" }, r.notes.join(" ")));
+    if (which && !nothing && r.look === "table") card.append(copier(r));
     if (live && !nothing && r.look !== "table") {
       const table = el("div", { class: "tall", hidden: !opened.has(r.title) });
+      const copy = copier(r);
       const more = el("button", { type: "button", class: "more", "aria-expanded": String(!table.hidden), onclick: () => {
         if (table.hidden) opened.add(r.title);
         else opened.delete(r.title);
@@ -379,26 +430,33 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       const set = () => {
         const on = opened.has(r.title);
         table.hidden = !on;
-        if (on && !table.firstChild) table.append(drawTable(r));
+        if (on && !table.firstChild) table.append(drawTable(r, which));
+        copy.hidden = !on;
         more.textContent = say(on ? "Hide the numbers" : "Show the numbers");
         more.setAttribute("aria-label", `${more.textContent}: ${r.title}`);
         more.setAttribute("aria-expanded", String(on));
       };
       set();
-      card.append(more, table);
+      card.append(which ? el("div", { class: "links" }, more, copy) : more, table);
     }
     return card;
   };
-  const results = (r: Report) => r.parts.map((p) => about.result(p, r.span, io.rows, new Date(), r.without));
+  /** What each result is of. */
+  const partOf = new WeakMap<ReportResult, ReportPart>();
+  const results = (r: Report) => r.parts.map((p) => {
+    const got = about.result(p, r.span, io.rows, new Date(), r.without);
+    partOf.set(got, p);
+    return got;
+  });
   /** How wide one chart is in the window: the charts are drawn for it, so that their words keep their size. */
   const roomFor = (n: number) => {
     const inner = (body.clientWidth || 640) - 48;
     return Math.max(220, Math.round((inner >= 732 && n > 1 ? (inner - 12) / 2 : inner) - 34));
   };
-  const draw = (all: ReportResult[], width: number, live: boolean): Child[] => {
+  const draw = (all: ReportResult[], width: number, live: boolean, which?: Which): Child[] => {
     const figures = all.filter((r) => !r.split);
     const charts = all.filter((r) => r.split);
-    return [figures.length > 0 && el("div", { class: "figs" }, ...figures.map(figure)), charts.length > 0 && el("div", { class: "charts" }, ...charts.map((r) => chart(r, width, live)))];
+    return [figures.length > 0 && el("div", { class: "figs" }, ...figures.map((r) => figure(r, which))), charts.length > 0 && el("div", { class: "charts" }, ...charts.map((r) => chart(r, width, live, which)))];
   };
 
   // ---- the reports there are
@@ -454,6 +512,54 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   const overview = () => about.starting(io.rows, shares() !== null);
   const copyOf = (r: Report): Report => JSON.parse(JSON.stringify(r)) as Report;
 
+  // ---- the records behind a number
+
+  /** The ones that are shown, as they were when the number was pressed: the list stays while its records change. `top`, `from`: where in the report that was. */
+  let picked: { title: string; words: string; part: ReportPart; ids: string[]; most: number; top: number; from: string } | null = null;
+  /** One of them was opened in the app: the window opens on the list again. */
+  let left = false;
+  const MOST = 100;
+  const which: Which = (r, words, rows) => {
+    const part = partOf.get(r);
+    if (!part) return;
+    picked = { title: r.title, words, part, ids: rows.map((x) => x.id), most: MOST, top: body.scrollTop, from: shadow.activeElement?.getAttribute("aria-label") ?? "" };
+    those();
+  };
+  const those = () => {
+    const a = picked;
+    const t = a && about.byName(a.part.table);
+    if (!a || !t) return view();
+    const ids = new Set(a.ids);
+    const rows = io.rows(t.name).filter((r) => ids.has(r.id)).map((r) => io.tools.work(t, r) as AppRecord);
+    const list = about.listed(a.part, rows);
+    const of = a.part.of ? about.fieldOf(t, a.part.of) : undefined;
+    const here = rows.filter((r) => !io.tools.old(r)).map((r) => r.id), open = new Set(here);
+    const may = (what: "edit" | "remove") => io.may(what, t.name) || here.some((id) => io.may(what, t.name, id));
+    /** Out of this window first: what opens may be a page of the app, which is behind it. */
+    const away = (then: () => void) => {
+      dialog.addEventListener("close", () => setTimeout(then, 0), { once: true });
+      dialog.close();
+    };
+    show("those", a.words ? `${a.title}: ${a.words}` : a.title, [
+      el("p", { class: "sub", role: "status" }, `${num(list.length)} ${list.length === 1 ? t.one : t.many}`),
+      list.length > 0 && el("ul", { class: "those" }, ...list.slice(0, a.most).map((x) => {
+        // Not in the app's own lists, and not among those "Select several" opens.
+        const sub = [x.day, !open.has(x.id) && say("Archived")].filter(Boolean).join(" · ");
+        const words = [el("span", { class: "what" }, x.name, !!sub && el("br"), !!sub && el("span", { class: "sub" }, sub)), of && el("b", { class: x.value === null ? "sub" : "" }, x.value === null ? say("No {0}", io.tools.say(of)) : shown(x.value ?? null))];
+        return el("li", {}, el("button", { type: "button", onclick: () => away(() => { left = true; io.show?.(t.name, x.id); }) }, ...words));
+      })),
+      list.length > a.most && button(say("Show {0} more", num(Math.min(MOST, list.length - a.most))), () => { a.most += MOST; those(); }),
+    ], [
+      button(say("Back"), () => {
+        picked = null;
+        view();
+        body.scrollTop = a.top;
+        Array.from(shadow.querySelectorAll<HTMLElement>(".report button,.report svg[tabindex]")).find((e) => a.from && e.getAttribute("aria-label") === a.from)?.focus({ preventScroll: true });
+      }),
+      !!io.select && here.length > 1 && !io.sharing()?.problem && may("edit") && button(say("Select several"), () => away(() => io.select?.({ table: t.name, ids: list.map((x) => x.id) }))),
+    ]);
+  };
+
   // ---- the first screen: one report
 
   const view = (word = "", bad = false) => {
@@ -481,8 +587,8 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
         choose(say("Time"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { span = v; view(); }),
         old > 0 && archivedOnes(report, old, (v) => { without = v; view(); }),
         button(say("New report"), () => begin({ title: "", span: report.span, parts: [], ...(report.without ? { without: true } : {}) }))),
-      el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true), all.length === 0 && el("p", { class: "sub" }, say("There is nothing in this report that the app still keeps."))),
-      who && el("p", { class: "sub" }, who),
+      el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true, which), all.length === 0 && el("p", { class: "sub" }, say("There is nothing in this report that the app still keeps."))),
+      (who || all.some((r) => r.many > 0)) && el("p", { class: "sub" }, [who, all.some((r) => r.many > 0) && say("Press a number to see its records.")].filter(Boolean).join(" ")),
     ], [
       button(say(may ? "Change" : "Make your own from this"), () => (may && one ? begin(copyOf(one.report), one) : begin({ ...copyOf(report), title: one ? report.title : "" })), "", {}),
       button(say("Save the numbers"), () => {
@@ -696,6 +802,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       if (shadow.activeElement?.tagName === "SELECT") return;
       if (screen === "view") view();
       else if (screen === "part") again();
+      else if (screen === "those") those();
     }, 250);
   };
   io.onChange(redraw);
@@ -730,8 +837,10 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
       wide = body.clientWidth;
-      if (making) edit("", say("You were making this report. It is as you left it."));
+      if (left && picked) those();
+      else if (making) edit("", say("You were making this report. It is as you left it."));
       else view();
+      left = false;
       void readAll();
     },
   };

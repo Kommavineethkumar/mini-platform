@@ -219,7 +219,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
       say();
       opener = from;
       // One window whatever opened it, so that its Undo is there again from anywhere.
-      const panel = panels.get(one) ?? make({ ...io, back: () => (opener.isConnected && !opener.hidden ? opener : button).focus() });
+      const panel = panels.get(one) ?? make({ ...io, select: (some: SomeRecords) => show(button, undefined, some), back: () => (opener.isConnected && !opener.hidden ? opener : button).focus() });
       panels.set(one, panel);
       panel.open(file, some);
     });

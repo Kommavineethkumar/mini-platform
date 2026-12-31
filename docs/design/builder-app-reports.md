@@ -34,7 +34,12 @@ before this get it when they are published again; no line of the app is about it
   leaves them out. A report keeps it, and paper and the file say it.
 - What is left out is said under the figure or chart ("7 of 64 visits have no cost", "5 without a day are left out"), because a total that
   quietly skips records is worse than none.
-- **Show the numbers** gives any chart as a table. A chart takes the keyboard as one stop: the arrows go along it, and it says each step.
+- **Which ones are those?** Every number is a press: a figure, a bar, a share, a step of a line (Enter on it by keyboard) and a cell of a table, "Other" and
+  the totals too. It opens the records behind it: their names, the day each is about, and what each adds to the number, the largest first, with those that
+  have none last. A press on one opens it in the app, and **Reports** then opens on the same list. **Select several** takes them to the Records table,
+  to change, hand over or print them together. The list keeps the records it began with while they change. It works out nothing of its own: `behind` and
+  `inside` in `reports.ts` give what `result` counted. While a report is made, and on paper, the numbers are only numbers.
+- **Show the numbers** gives any chart as a table, and **Copy the numbers** beside it puts that table on the clipboard, as cells for a sheet or a mail. A chart takes the keyboard as one stop: the arrows go along it, and it says each step.
 - **Print or save as PDF** puts the report on white paper with the app's name, the report's, the time it covers and when it was printed, in either
   look of Mini. A chart is never cut between two pages. **Save the numbers** is one spreadsheet file (CSV) of all parts. No text in it runs as a
   formula.
