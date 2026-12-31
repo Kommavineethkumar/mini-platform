@@ -216,11 +216,14 @@ describe("routines", () => {
 });
 
 describe("a day in words", () => {
-  it.each([["today", "2026-12-24"], ["Tomorrow", "2026-12-25"], ["friday", "2026-12-25"], ["next thu", "2026-12-31"], ["in 3 days", "2026-12-27"], ["in 2 weeks", "2027-01-07"], ["next week", "2026-12-31"], ["4 January", "2027-01-04"], ["on dec 28th", "2026-12-28"], ["2027-02-28", "2027-02-28"]])("%s", (words, day) => expect(sayDay(words, CLOCK, NOW)).toBe(day));
+  it.each([["today", "2026-12-24"], ["Tomorrow", "2026-12-25"], ["friday", "2026-12-25"], ["next thu", "2026-12-31"], ["in 3 days", "2026-12-27"], ["in 2 weeks", "2027-01-07"], ["next week", "2026-12-31"], ["4 January", "2027-01-04"], ["on dec 28th", "2026-12-28"], ["2027-02-28", "2027-02-28"], ["day after tomorrow", "2026-12-26"], ["4 January 2028", "2028-01-04"], ["Jan 4th, 2028", "2028-01-04"], ["29 feb", "2028-02-29"]])("%s", (words, day) => expect(sayDay(words, CLOCK, NOW)).toBe(day));
   it("is no guess", () => {
-    for (const w of ["31 february", "2027-02-30", "fri day", "marching", "monda x", "the day", "7"]) expect(sayDay(w, CLOCK, NOW), w).toBeNull();
+    for (const w of ["31 february", "29 february 2027", "2027-02-30", "fri day", "marching", "monda x", "the day", "7"]) expect(sayDay(w, CLOCK, NOW), w).toBeNull();
     expect(dayWithin("call Ravi in 3 days", CLOCK, NOW)).toEqual({ day: "2026-12-27", rest: "call Ravi" });
     expect(dayWithin("tomorrow", CLOCK, NOW)).toBeNull();
+    // Not tomorrow, with "day after" left in the text.
+    expect(dayWithin("call Ravi the day after tomorrow", CLOCK, NOW)).toEqual({ day: "2026-12-26", rest: "call Ravi" });
+    expect(dayWithin("renew the lease on 4th of January 2028", CLOCK, NOW)).toEqual({ day: "2028-01-04", rest: "renew the lease" });
   });
 });
 
