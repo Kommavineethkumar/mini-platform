@@ -238,6 +238,9 @@ function keep() {
   save("invoices", invoices);
   save("current", currentId);
   save("me", me);
+  tellMini();
+}
+function tellMini() {
   // Only invoices the person wrote are on the widget.
   const open = invoices.filter((v) => !v.demo && !paidOn(v) && sumOf(v).all > 0).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
   save("widget", open.length ? { value: together(open, leftOf), label: "Still to be paid", caption: count(open.length, "invoice", "invoices"), items: open.slice(0, 6).map((v) => ({ title: v.to || v.no, subtitle: stateOf(v).words, badge: money(leftOf(v), v.cur) })) } : null);
@@ -472,8 +475,22 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); openView(view === "all" ? "write" : "all", true); } });
 }
 function draw() { drawForm(); drawSheet(); drawAll(); }
+/** Opened on another day, or left open overnight: what is due and late is as of today, and an invoice with nothing in it yet is of today. */
+let known = today();
+function newDay() {
+  const v = now();
+  known = today();
+  if (!touchedYet(v) && v.date && v.date < known) { const { no, date, due } = blank(); Object.assign(v, { no, date, due }); drawForm(); }
+  tellMini();
+  drawSheet();
+  drawAll();
+}
+const wake = () => { if (!document.hidden && known !== today()) newDay(); };
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 currentId = now().id;
-draw();
+drawForm();
+newDay();
 openView(view);
 </script>
 </body>
