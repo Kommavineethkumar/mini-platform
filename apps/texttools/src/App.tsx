@@ -63,10 +63,19 @@ export function App() {
     call("texttools.kept.get.v1", {}).then((k) => { setKeep(k.keep); if (!given) { setText((t) => t || k.text); setSteps((s) => (s.length ? s : k.steps)); } else if (k.text) tell("The new text took the place of the one you kept.", () => { setText(k.text); setSteps(k.steps); }); }, (e) => setError(words(e))).finally(() => setLoaded(true));
     return off;
   }, []);
+  // What was typed last and is not saved yet goes out before the window is gone.
+  const unsaved = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const gone = () => unsaved.current?.();
+    window.addEventListener("pagehide", gone);
+    return () => { window.removeEventListener("pagehide", gone); gone(); };
+  }, []);
   useEffect(() => {
     if (!loaded || !keep) return;
-    const wait = window.setTimeout(() => call("texttools.kept.set.v1", { keep: true, text, steps }).then(() => setError(""), (e) => setError(words(e))), KEEP_MS);
-    return () => window.clearTimeout(wait);
+    const save = () => { unsaved.current = null; void call("texttools.kept.set.v1", { keep: true, text, steps }).then(() => setError(""), (e) => setError(words(e))); };
+    unsaved.current = save;
+    const wait = window.setTimeout(save, KEEP_MS);
+    return () => { window.clearTimeout(wait); unsaved.current = null; };
   }, [text, steps, keep, loaded]);
 
   const result = useMemo(() => (steps.length ? change(text, steps, LANG) : text), [text, steps]);
