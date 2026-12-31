@@ -86,3 +86,18 @@ it("Rooms: a class that starts a week later moves along with all its weeks", () 
   await by.fill({ starts: `${day(8)}T18:00` });
   expect(by.text("#editor")).toContain("Yoga \u00b7 Ana Costa has Hall then");
 }));
+
+it.each([["Rooms", rooms, "rooms"], ["Shared machines", machines, "machines"]] as const)("%s: out of use since today says nothing about the days before", (_, page, name) => use(page, async (by) => {
+  const uses = by.kept.uses as Kept, one = name.slice(0, -1), a = by.kept[name]?.add({ name: "Hall" }) as Row, was = uses.add({ what: "Choir", [one]: a.id, who: "Tom Reed", starts: `${day(-1)}T10:00`, until: "11:00" });
+  by.kept.marks?.add({ line: "Hall: Out of use", [one]: a.id, says: "Out of use", note: "A leak" });
+  // What was there yesterday can still be written down, and that day does not say that nobody could be there.
+  await by.open("uses", was.id);
+  await by.press("Change");
+  await by.fill({ note: "Somebody left a coat" });
+  expect(uses.get(was.id)?.note).toBe("Somebody left a coat");
+  expect(by.text("#plan")).not.toContain("Out of use");
+  // Today and later it stays closed.
+  const next = uses.add({ what: "Choir", [one]: a.id, who: "Tom Reed", starts: `${day(1)}T10:00`, until: "11:00" });
+  await by.open("uses", next.id);
+  expect(by.text("#one")).toContain("Hall is out of use");
+}));

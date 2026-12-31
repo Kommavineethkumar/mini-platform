@@ -141,8 +141,8 @@ function stateOf(r) {
     return on ? { is: "In use", on, last } : over ? { is: DIRTY, over } : { is: READY, last };
   });
 }
-/** Whether a room is out of use at a time. */
-const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
+/** Whether a room is out of use at a time: from the day somebody said so, not before. */
+const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && at >= +new Date(`${dayOf(new Date(s.last.createdAt))}T00:00`) && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
 const isFree = (r, a, z, but) => !isOut(r, a) && !inRoom(r.id, a, z, but).length;
 /** Why a booking cannot be, with the rooms that are free then. The `along` move with it, so they are not in its way. */
 function taken(u, but, along) {
