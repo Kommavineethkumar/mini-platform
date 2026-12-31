@@ -264,7 +264,7 @@ function parsePair(q: string): CalcResult | null {
     if (!toLabel || b >= per || !Number.isInteger(a)) return null;
     const n = a + b / per, out = convert(n, big, toLabel);
     if (out === null) return null;
-    return { kind: "unit", value: out, display: `${formatNumber(out)}${sp(toLabel)}`, copy: `${formatNumber(out, false)}${sp(toLabel)}`, detail: `${formatNumber(a)} ${big} ${formatNumber(b)} ${small} in ${toLabel}`, unit: { n, from: big, to: toLabel } };
+    return { kind: "unit", value: out, display: `${formatNumber(out)}${sp(toLabel)}`, copy: `${formatNumber(out, false)}${sp(toLabel)}`, detail: `${formatNumber(a)} ${big} ${formatNumber(b)} ${small} to ${toLabel}`, unit: { n, from: big, to: toLabel } };
   }
   return null;
 }

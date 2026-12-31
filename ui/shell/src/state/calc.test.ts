@@ -370,7 +370,7 @@ describe("calculate: sums as people type them", () => {
 describe("calculate: sizes and lengths said in two units", () => {
   const said = (q: string) => calculate(q)?.display;
   it("converts them", () => {
-    expect(calculate("5 ft 10 in")).toMatchObject({ kind: "unit", display: "177.8 cm", detail: "5 ft 10 in in cm" });
+    expect(calculate("5 ft 10 in")).toMatchObject({ kind: "unit", display: "177.8 cm", detail: "5 ft 10 in to cm" });
     for (const q of ["5'10\" in cm", "5’10”", "5 feet 10 inches to cm", "5ft 10in in cm", "5'10"]) expect(said(q), q).toBe("177.8 cm");
     expect(said("11 stone 4 to lb")).toBe("158 lb");
     expect(said("2 lb 8 oz in oz")).toBe("40 oz");
