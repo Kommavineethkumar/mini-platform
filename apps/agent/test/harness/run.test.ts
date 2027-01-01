@@ -143,6 +143,15 @@ describe("numbers", () => {
     expect(w.signs).toMatchObject({ targets: { value: "reached", basis: "agent" }, proof: { value: "partly" }, request: { value: "clear" } });
     expect(w.outcome).toMatchObject({ text: "It opens faster.", left: ["Old phones"], met: [{ what: "No feature gone", state: "yes" }] });
   });
+
+  it("count as shown when the tool is named with what it read in brackets, and only when it ran", async () => {
+    const p = platform([
+      measure("b1"),
+      note("n1", { done: { text: "Done.", met: [{ what: "It was measured", state: "yes", tool: "bench__run__v1 (start page)" }, { what: "It was sent", state: "yes", tool: "mail__send__v1 (to Priya)" }], left: [] } }), say("Done."),
+    ], [{ ms: 150 }]);
+    await go(p, "Make the start page open in under 200 ms please", { harness: { fill: { targets: "Opens in under 200 ms" } } });
+    expect(results(p, 2).at(-1)).toMatch(/named for it: It was sent\.$/);
+  });
 });
 
 describe("the account at the end", () => {

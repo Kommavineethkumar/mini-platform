@@ -51,6 +51,8 @@ export interface HarnessPort {
 }
 
 const LINE = { type: "string", maxLength: 300 } as const;
+/** The tool a model named as proof, without what it added in brackets: "files__read__v1 (site/times.txt)". */
+const toolNamed = (said: string): string => said.trim().replace(/^([\w.-]+)\s*\([^()]*\)$/, "$1");
 const NOTE_SPEC: ToolSpec = {
   name: WORK_NOTE,
   description: "Write into the person's work panel. notes: what you chose, took as true, saw or measured. done: your account at the end. Send several notes in one call.",
@@ -288,7 +290,7 @@ export class HarnessRun {
         return true;
       }
       case "saw": {
-        const s = typeof n.tool === "string" ? p.shown(n.tool) : "Name the tool that shows it.";
+        const s = typeof n.tool === "string" ? p.shown(toolNamed(n.tool)) : "Name the tool that shows it.";
         await this.change((w) => addNote(w, { ...base, kind: "saw", ...(typeof s === "string" ? {} : { step: s.step }) }));
         return typeof s === "string" ? { say: `"${text.slice(0, 60)}" is kept without proof. ${s}` } : true;
       }
@@ -343,7 +345,7 @@ export class HarnessRun {
     const { p } = this, values = list(n.values).map((x) => (typeof x === "string" ? Number(x.replace(/,/g, "")) : x)).filter((x): x is number => typeof x === "number" && Number.isFinite(x)).slice(0, 30), name = line(n.about, 120) || text, unit = line(n.unit, 12);
     if (!values.length) return `The reading "${text}" was left out: send each run's number in values.`;
     if (n.when !== "before" && n.when !== "after") return `The reading "${text}" was left out: say whether it is before or after a change.`;
-    const s = typeof n.tool === "string" ? p.shown(n.tool) : "Name the tool whose result holds the numbers.";
+    const s = typeof n.tool === "string" ? p.shown(toolNamed(n.tool)) : "Name the tool whose result holds the numbers.";
     const missing = typeof s === "string" ? values : values.filter((v) => !numberIn(s.text, v)), backed = typeof s !== "string" && !missing.length, change = line(n.change, 120);
     let made: ReturnType<typeof addReading>;
     await this.change((w) => {
@@ -401,7 +403,7 @@ export class HarnessRun {
     const met = list(d.met).slice(0, 12).flatMap((x) => {
       const what = isRecord(x) ? line(x.what, 160) : "", state = isRecord(x) ? METS.find((m) => m === x.state) : undefined;
       if (!isRecord(x) || !what || !state) return [];
-      const s = typeof x.tool === "string" ? p.shown(x.tool) : "", note = line(x.note, 200);
+      const s = typeof x.tool === "string" ? p.shown(toolNamed(x.tool)) : "", note = line(x.note, 200);
       if (state === "yes" && typeof s === "string") doubts.push(what);
       return [{ what, state, ...(typeof s === "string" ? {} : { step: s.step }), ...(note ? { note } : {}) }];
     });
