@@ -81,6 +81,14 @@ describe("the words", () => {
     }
     expect(words("not_found", "local", "There is no such note.")).toBe("Error (not_found): There is no such note. Do not guess another id or name: look it up with notes__list__v1. If it is not there, say so.");
   });
+  it("point a lookup that keeps failing at another tool, and never a change at another way", () => {
+    const said = words("unavailable");
+    expect(said).toContain("make the same call once more");
+    expect(said).toContain("it only looks something up, find another tool");
+    expect(said).toContain("never send or change something another way");
+    expect(words("timeout")).not.toContain("another tool");
+  });
+
   it("say that a name is no id, so that nobody hears that their bill is gone", () => {
     const schema = { type: "object", properties: { id: { type: "string" }, dish: { type: "string" }, listId: { type: "string", description: "Its id, or its name." } } };
     const bill = (code: string, input: Record<string, unknown>) => failureForModel({ action: { ...action("bills.paid.v1", "local"), input: schema }, input, message: "That bill is not there any more.", failure: readFailure({ code }), offered: [action("bills.list.v1")] });

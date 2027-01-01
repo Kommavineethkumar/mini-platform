@@ -148,6 +148,7 @@ import {
   STOP_APPROVED_NOT_RUN,
   STOP_APPROVED_UNKNOWN,
   STOP_WAITING,
+  WRITTEN_BESIDE_NOTE,
   WRITTEN_CALL_NOTE,
   carryOnNote,
   changesMade,
@@ -5608,6 +5609,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       let turn: ReturnType<TurnAssembler["finish"]>;
       let uses: ToolUse[];
       let boardSays: string | undefined;
+      // The reply made calls and wrote one more out as text: told with their results.
+      let writtenBeside = false;
       let steered = false;
       const recoveringTurn = !!restoredTurn;
       invokeKeys.clear();
@@ -5977,13 +5980,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // Reasoning blocks lead the message, unchanged, so the provider accepts them with the tool results that follow.
       // A steered reply keeps only the words already shown: its half-made tool calls are dropped.
       const blocks: ContentBlock[] = steered ? [] : [...turn.thinkingBlocks];
-      if (turn.text) blocks.push({ type: "text", text: turn.text });
+      // A tool call written out as text did nothing. It is not kept: a model that reads its own goes on to write more of them.
+      const writtenAt = activeProvider?.startsWith("acp_") ? -1 : writtenCallAt(turn.text);
+      const keptText = writtenAt >= 0 ? turn.text.slice(0, writtenAt).trimEnd() : turn.text;
+      if (keptText) blocks.push({ type: "text", text: keptText });
       uses = signal?.aborted || steered || lastWords ? [] : turn.toolUses;
       // A receipt can show part of a card's number: it is taken out before the call is kept anywhere (core/receipt.ts).
       for (const u of uses) if (u.name === RECEIPT_TOOL) u.input = receiptInputSafe(u.input);
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
       // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
-      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
+      if (keptText || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
+      if (writtenAt >= 0 && textSeg) textSeg.text = textSeg.text.slice(0, Math.max(0, textSeg.text.length - (turn.text.length - writtenAt))).trimEnd();
+      writtenBeside = writtenAt >= 0 && uses.length > 0;
       // The history keeps the reply as the agent sent it: a kept agent carries on only from its own words. All else reads what is shown.
       if (words?.blocks.length) {
         turn.text = shownWords(turn.text);
@@ -6047,9 +6055,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           continue;
         }
         // A tool call written out as text did nothing, so the reply is no answer. Asked for properly, never run from the text.
-      const writtenAt = activeProvider?.startsWith("acp_") ? -1 : writtenCallAt(turn.text);
-      if (writtenAt >= 0) {
-        if (textSeg) textSeg.text = textSeg.text.slice(0, Math.max(0, textSeg.text.length - (turn.text.length - writtenAt))).trimEnd();
+      if (!activeProvider?.startsWith("acp_") && writtenCallAt(turn.text) >= 0) {
         if (writtenCalls >= MAX_WRITTEN_CALLS) {
           appendText("\n\nStopped: the model wrote out a tool call instead of making it, so the work is not finished. Ask me to continue.");
           return await finish("stopped", "written_call");
@@ -6509,6 +6515,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         await execution?.boundary();
         continue;
       }
+      if (writtenBeside) appendUser(conv.history, WRITTEN_BESIDE_NOTE);
       if ((limitHit || toolSteps() >= maxSteps) && !goFurther()) {
         if (ownsSteers && control?.hasSteers()) {
           // What the person has just written starts a run of its own, with steps of its own: nothing is worth saying before it.

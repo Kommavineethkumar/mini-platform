@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Control } from "../src/core/control";
 import { runTurn } from "../src/core/loop";
 import type { AgentPlatform, CompleteRequest, TodoStatus } from "../src/core/types";
-import { OPEN_ITEMS, stepsLeftNote, WRITTEN_CALL_NOTE, writtenCallAt } from "../src/core/unresolved";
+import { OPEN_ITEMS, stepsLeftNote, WRITTEN_BESIDE_NOTE, WRITTEN_CALL_NOTE, writtenCallAt } from "../src/core/unresolved";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
 
 const platform = (script: Script[]) => new FakePlatform({ actions: [action("files.read.v1")], script });
@@ -49,6 +49,16 @@ describe("a tool call written out as text", () => {
     expect(r.run).toMatchObject({ status: "done", reason: "end_turn" });
     expect(JSON.stringify(r.run.segments)).not.toContain("function_calls");
     expect(r.run.segments[0]).toEqual({ type: "text", text: "Reading it." });
+  });
+  it("is told of beside the calls that ran, and never kept where the model would copy it", async () => {
+    const p = platform([[text("Reading both. "), text(written), tool("r1", "files__read__v1", { path: "a.txt" }), done("tool_use")], [text(written), done()], [text("It says hello."), done()]]);
+    const r = await runTurn(p, { text: "What do the files say?", options: opts() });
+    expect(p.invocations).toHaveLength(1);
+    expect(last(p.requests[1])).toContain(WRITTEN_BESIDE_NOTE);
+    expect(last(p.requests[2])).toContain(WRITTEN_CALL_NOTE);
+    expect(JSON.stringify(p.requests.map((q) => q.messages))).not.toContain("function_calls");
+    expect(JSON.stringify(r.run.segments)).not.toContain("function_calls");
+    expect(r.run).toMatchObject({ status: "done", reason: "end_turn" });
   });
   it("stops the run, and says so, when the model keeps doing it", async () => {
     const p = platform([1, 2, 3].map((): Script => [text(written), done()]));

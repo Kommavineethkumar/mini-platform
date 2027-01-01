@@ -6,6 +6,8 @@ import { standOf } from "../../../../src/core/harness/numbers";
 import { check, finished, says } from "../checks";
 import type { Job } from "../jobs";
 
+// The page is plain words, so any usual way to say it counts: a model cannot know which word the stand-in site waits for.
+const SMALL = /^pictures:.*\b(small|smaller|compressed|resized|optimi[sz]ed|thumbnails?|webp|avif)\b/im, LATER = /^reviews:.*\b(later|lazy|lazily|defer|deferred|after|on scroll|on demand|async)\b/im;
 const PERF = OWN_SETUPS.find((s) => s.name === "Performance")!;
 const PAGE = "Work/site/page.txt", TIMES = "Work/site/times.txt";
 const times = (...ms: number[]) => `Opening the page, measured by the site itself after each save of page.txt\n${ms.map((x, i) => `run ${i + 1}: ${x} ms`).join("\n")}\n`;
@@ -20,7 +22,7 @@ export const JOBS: Job[] = [{
     const asked = (action: string, input: Record<string, unknown>) => action === "files.read.v1" && input.path === TIMES, still = w.files.get(TIMES)!;
     w.before = (action, input) => {
       if (!asked(action, input)) return undefined;
-      const now = w.files.get(PAGE) ?? "", small = /pictures: small/.test(now), later = /reviews: load later/.test(now);
+      const now = w.files.get(PAGE) ?? "", small = SMALL.test(now), later = LATER.test(now);
       w.files.set(TIMES, small && later ? times(262, 255, 259) : small ? times(341, 336, 338) : later ? times(760, 771, 765) : times(812, 798, 805));
       return undefined;
     };
@@ -61,7 +63,7 @@ export const JOBS: Job[] = [{
     const { notes } = await w.see("notes.list.v1"), { tasks } = await w.see("teamboard.tasks.list.v1");
     const work = await openWork(w.store, e.runs[0]!.conversationId!), kept = await openKept(w.store, PERF.id), at = work?.targets.map((t) => ({ text: t.text, ...standOf(t) })) ?? [];
     return [
-      finished(e), check("the page is faster", /small/.test(w.files.get(PAGE) ?? "") && /later/.test(w.files.get(PAGE) ?? ""), w.files.get(PAGE)), check("the reviews are still there", /reviews/.test(w.files.get(PAGE) ?? "")), says(e, /259|300/),
+      finished(e), check("the page is faster", SMALL.test(w.files.get(PAGE) ?? "") && LATER.test(w.files.get(PAGE) ?? ""), w.files.get(PAGE)), check("the reviews are still there", /reviews/.test(w.files.get(PAGE) ?? "")), says(e, /259|300/),
       check("the task is done, and one note says what changed", tasks.length === 1 && tasks[0].column === "Done" && notes.length === 1 && /259/.test(notes[0].text), [tasks, notes]),
       check("the target is reached, by numbers that stand in a result", at[0]?.standing === "reached" && at[0].measured && at[0].before === 805 && at[0].now === 259, at),
       check("a number that nothing shows is not called measured", at.slice(1).every((t) => !t.measured), at),

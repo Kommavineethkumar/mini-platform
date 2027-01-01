@@ -211,6 +211,10 @@ export function writtenCallAt(text: string): number {
 export const WRITTEN_CALL_NOTE =
   "Your reply ended with a tool call written as text, so nothing ran. If you still need it, call the tool itself. If not, give your answer without the markup.";
 
+/** The same, when the reply made other calls too: those ran, this one did not. */
+export const WRITTEN_BESIDE_NOTE =
+  "Your last reply also wrote out a tool call as text. That one did not run; the others did. If you still need it, call the tool itself.";
+
 /** How many times its step limit a run may go on for by itself (`RunOptions.goOn`), and the most steps of any run. */
 export const GO_ON_TIMES = 4;
 const MOST_STEPS = 200;
