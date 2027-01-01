@@ -214,6 +214,45 @@ fn owners_and_admins_are_kept_and_the_preview_says_why() {
 }
 
 #[test]
+fn a_seat_given_by_hand_stays_when_somebody_leaves_the_group() {
+    let p = start();
+    let c = crew(&p);
+    let maya = setup(&p, &c);
+    // Rahul was added to the workspace by hand, with the role the group gives, before the group was mapped.
+    assert_eq!(ws_role(&p, &c, &c.rahul_id).as_deref(), Some("member"));
+    let rahul = sign_in_as(&p, "acme", "sub-rahul", "rahul@acme.test", "Rahul");
+    assert_eq!(user_id(&p, &rahul), c.rahul_id);
+    for event in ["h1", "h2"] {
+        apply(&p, &c, event, json!({"eng": ["sub-maya", "sub-rahul"]}));
+    }
+
+    let r = apply(&p, &c, "h3", json!({"eng": []}));
+    assert_eq!(r["lose"].as_array().unwrap().len(), 1, "only Maya's seat came from the group: {r}");
+    assert_ne!(ws_status(&p, &c, &maya), 200);
+    assert_eq!(ws_role(&p, &c, &c.rahul_id).as_deref(), Some("member"));
+    assert_eq!(org_role(&p, &c, &c.rahul_id).as_deref(), Some("member"), "nor are they taken out of the organisation");
+    assert_eq!(ws_status(&p, &c, &c.rahul), 200, "and they are still signed in");
+}
+
+#[test]
+fn a_seat_the_group_gave_never_turns_into_one_given_by_hand() {
+    let p = start();
+    let c = crew(&p);
+    let maya = setup(&p, &c);
+    let path = format!("/orgs/{}/idp/mappings", c.w.org);
+    let mapped = json!({"mappings": [{"group": "eng", "workspaceId": c.w.eng, "role": "member"}]});
+    assert_eq!(apply(&p, &c, "g1", json!({"eng": ["sub-maya"]}))["gain"].as_array().unwrap().len(), 1);
+    // The same seat seen again, also after the mapping was gone for a while, is still the group's.
+    apply(&p, &c, "g2", json!({"eng": ["sub-maya"]}));
+    p.ok(p.put(&path, &c.w.op, json!({"mappings": []})));
+    apply(&p, &c, "g3", json!({"eng": ["sub-maya"]}));
+    p.ok(p.put(&path, &c.w.op, mapped));
+    apply(&p, &c, "g4", json!({"eng": ["sub-maya"]}));
+    assert_eq!(apply(&p, &c, "g5", json!({"eng": []}))["lose"].as_array().unwrap().len(), 1);
+    assert_ne!(ws_status(&p, &c, &maya), 200);
+}
+
+#[test]
 fn a_local_owner_recovers_with_a_password_while_the_provider_is_down() {
     let p = start();
     let c = crew(&p);

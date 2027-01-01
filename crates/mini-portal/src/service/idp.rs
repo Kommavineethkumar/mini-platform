@@ -8,7 +8,8 @@
 //! - A group that is absent from the snapshot is a missing claim: nothing is granted or removed for it.
 //! - A snapshot with no `groups` at all is a provider outage: nothing changes and the event is not consumed.
 //! - Apply is idempotent: a replayed `eventId` is a no-op, and a new event for the same state changes nothing.
-//! - Leaving a group revokes only the access the group gave. Someone left with no other access is removed
+//! - Leaving a group revokes only the access the group gave: a seat given by hand before, with the same role, stays.
+//!   Someone left with no other access is removed
 //!   through the offboarding step (`orgs::finalize_removal`), which keeps tasks and comments they authored.
 //! - Owners and admins are never removed by a reconcile, so a provider fault cannot lock the org out; the preview
 //!   names each one it keeps and why (`protectedNotes`).
@@ -279,6 +280,10 @@ fn plan(tx: &mut Tx<'_>, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
         let best = entries.iter().fold(&entries[0], |b, e| if rank(&e.1) > rank(&b.1) { e } else { b });
         let current = tx.scope_member_role(MemberScope::Workspace, workspace_id, uid)?;
         if current.as_deref() == Some(best.1.as_str()) {
+            // A seat somebody gave them by hand, which no group gave before either: it stays theirs when they leave the group.
+            if !managed.iter().any(|g| g.user_id == *uid && g.workspace_id == *workspace_id) {
+                p.next_grants.retain(|g| g.user_id != *uid || g.workspace_id != *workspace_id);
+            }
             continue;
         }
         let c = Change {
