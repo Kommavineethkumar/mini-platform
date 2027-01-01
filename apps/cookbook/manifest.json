@@ -1699,7 +1699,7 @@
     {
       "id": "cookbook.week.plan.v1",
       "title": "Plan a dish for a day",
-      "description": "Puts a dish on a day, or a line of the person's own like Leftovers or Eating out. Use this when they say what they will cook. Give either dish or text.",
+      "description": "Puts a dish on a day, or a line of the person's own like Leftovers or Eating out. Use this when they say what they will cook, or ask to plan a dish for dinner on a day or an evening. Give either dish or text.",
       "input": {
         "type": "object",
         "properties": {
@@ -2712,7 +2712,7 @@
     {
       "id": "cookbook.shopping.add.v1",
       "title": "Add to the shopping list",
-      "description": "Puts things on the shopping list. Give text for things the person names (one on each line, like 2 onions), or dish for what one dish needs, or neither for what is planned from a day on. The same thing is added up. Dinners that are on the list already are left alone and named in the answer; with again they are replaced by what they need now.",
+      "description": "Puts things on the shopping list. It puts no dish on a day: cookbook.week.plan.v1 does that. Give text for things the person names (one on each line, like 2 onions), or dish for what one dish needs, or neither for what is planned from a day on. The same thing is added up. Dinners that are on the list already are left alone and named in the answer; with again they are replaced by what they need now.",
       "input": {
         "type": "object",
         "properties": {
